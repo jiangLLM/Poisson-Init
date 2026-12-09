@@ -1,0 +1,23 @@
+{
+  "method": "poisson-zero-wo",
+  "model": "5b",
+  "seed": 0,
+  "seq_len": 4096,
+  "global_batch": 64,
+  "micro_batch": 8,
+  "total_steps": 90000,
+  "stop_step": 6000,
+  "warmup_steps": 2000,
+  "lr": 0.0006,
+  "min_lr_ratio": 0.1,
+  "beta1": 0.9,
+  "beta2": 0.95,
+  "eps": 1e-08,
+  "weight_decay": 0.1,
+  "grad_clip": 1.0,
+  "bias_update_rate": 0.001,
+  "pos_bias": true,
+  "pos_bias_init": "poisson",
+  "local_zero_out": true,
+  "pos_bias_lr_mult": 1.0
+}
