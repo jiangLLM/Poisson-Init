@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <a href="https://jiangwu.io/Poisson-Init/"><img src="https://img.shields.io/badge/Project%20Page-Interactive-0F4C81?style=flat" alt="Interactive Project Page"></a>
   <a href="https://arxiv.org/abs/2612.12933"><img src="https://img.shields.io/badge/arXiv-2612.12933-B31B1B?style=flat&amp;logo=arxiv&amp;logoColor=white" alt="Paper on arXiv"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=flat" alt="Source license: MIT"></a>
   <img src="https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=flat&amp;logo=python&amp;logoColor=white" alt="Python 3.11 | 3.12">
@@ -12,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://jiangwu.io/Poisson-Init/">Project Page</a> ·
   <a href="docs/quickstart.md">Quickstart</a> ·
   <a href="docs/method.md">Method</a> ·
   <a href="docs/reproducing_table1.md">Training &amp; Evaluation</a> ·
@@ -21,6 +23,7 @@
 
 ## 🔥 Update
 
+- [2026.12] Our [interactive project page](https://jiangwu.io/Poisson-Init/) is live with step-zero Poisson kernel and $W_o$ variance explorers.
 - [2026.12] Our [paper](https://arxiv.org/abs/2612.12933) on Poisson Init is now available on arXiv.
 - [2026.12] We have released the code for Poisson Init and the baselines evaluated in our paper. See [Getting started](#getting-started) for installation and usage.
 
