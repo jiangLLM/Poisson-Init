@@ -4,18 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Poisson-Kernel Attention Initialization for Sparse MoE Pretraining</title>
-  <meta name="description" content="Closed-form, hyperparameter-free multi-scale RoPE attention initialization based on the half-plane Poisson kernel. Reaches Base 20k-step 5B sparse MoE validation loss in 39% fewer tokens while activating all 31 attention and MoE layers on unmodified FlashAttention.">
+  <meta name="description" content="Why shallow routed experts silently stop learning under bias-free RoPE—and how a closed-form step-zero Poisson attention prior wakes all 31 MoE layers in 39% fewer tokens.">
 
-  <!-- Canonical, Robots & Theme Color -->
   <meta name="robots" content="index, follow">
-  <meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b101b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://jiangwu.io/Poisson-Init/">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 
-  <!-- OpenGraph / Social Preview -->
+  <!-- OpenGraph / Twitter -->
   <meta property="og:type" content="article">
-  <meta property="og:site_name" content="Poisson Init Project Page">
+  <meta property="og:site_name" content="Poisson Init">
   <meta property="og:title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
   <meta property="og:description" content="Closed-form pre-rotation RoPE biases + variance-matched W_o rescaling break the zero-gradient positional saddle across all 31 MoE layers (39% fewer tokens, ~1% step-time overhead).">
   <meta property="og:url" content="https://jiangwu.io/Poisson-Init/">
@@ -24,15 +23,13 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Poisson-Kernel Attention Initialization multi-scale lookback windows and 5B sparse MoE pretraining results">
-
-  <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
-  <meta name="twitter:description" content="Break early-layer MoE expert starvation in 15 lines of PyTorch: 39% fewer tokens, 31/31 active attention & MoE layers, unmodified FlashAttention.">
+  <meta name="twitter:description" content="Why shallow MoE experts silently starve under RoPE—and a 15-line closed-form step-zero fix (39% fewer tokens, 31/31 active layers).">
   <meta name="twitter:image" content="https://jiangwu.io/Poisson-Init/assets/og-image.png">
   <meta name="twitter:image:alt" content="Poisson-Kernel Attention Initialization multi-scale lookback windows and 5B sparse MoE pretraining results">
 
-  <!-- Google Scholar Indexing Meta Tags -->
+  <!-- Google Scholar Meta -->
   <meta name="citation_title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
   <meta name="citation_author" content="Wu, Jiang">
   <meta name="citation_author" content="Song, Yutong">
@@ -43,7 +40,6 @@
   <meta name="citation_arxiv_id" content="2612.12933">
   <meta name="citation_pdf_url" content="https://arxiv.org/pdf/2612.12933.pdf">
 
-  <!-- Structured Data -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -66,7 +62,6 @@
   }
   </script>
 
-  <!-- Flicker-free theme initialization -->
   <script>
     (function () {
       try {
@@ -78,852 +73,348 @@
     })();
   </script>
 
-  <!-- Fonts & KaTeX CSS (with unpkg fallback) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
         onerror="this.onerror=null;this.href='https://unpkg.com/katex@0.16.11/dist/katex.min.css';">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <a href="#top" class="skip-link">Skip to main content</a>
-  <div class="top-accent-bar" aria-hidden="true"></div>
+  <a href="#main-content" class="skip-link">Skip to article</a>
 
-  <!-- Sticky Navigation -->
-  <header class="site-nav">
-    <div class="nav-inner">
-      <a href="#top" class="nav-brand" aria-label="Poisson Init Top">
-        <span class="nav-brand-dot" aria-hidden="true">&kappa;</span>
-        <span>Poisson Init</span>
-      </a>
-      <nav class="nav-links" aria-label="Section navigation">
-        <a href="#overview">Overview</a>
-        <a href="#kernel-lab">Kernel Lab</a>
-        <a href="#mechanism">Why MoE Starves</a>
-        <a href="#experiments">5B MoE Explorer</a>
-        <a href="#quickstart">15-Line PyTorch</a>
-        <a href="#faq">FAQ</a>
-        <a href="#citation">BibTeX</a>
-      </nav>
-      <div class="nav-actions">
-        <a class="nav-pill" href="https://arxiv.org/abs/2612.12933" target="_blank" rel="noopener">arXiv</a>
-        <a class="nav-pill" href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener">GitHub</a>
-        <button id="themeToggle" class="theme-toggle" type="button" aria-label="Toggle dark mode" aria-pressed="false" title="Toggle light/dark theme">
-          <svg id="iconMoon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          <svg id="iconSun" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+  <!-- Unobtrusive Circular Theme Button -->
+  <button id="themeToggle" class="theme-fab" type="button" aria-label="Toggle dark mode" aria-pressed="false" title="Toggle light/dark theme">
+    <svg id="iconSun" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+    <svg id="iconMoon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+  </button>
+
+  <!-- ======================================================================
+       HERO + SIGNATURE UNBOXED INTERACTIVE VISUAL + META BAR
+       ====================================================================== -->
+  <header class="hero">
+    <h1 class="hero-title">Poisson-Kernel Attention Initialization for Sparse MoE Pretraining</h1>
+    <p class="hero-desc">
+      Why shallow routed experts silently stop learning under bias-free RoPE&mdash;and how a closed-form step-zero attention prior wakes every layer in 39% fewer tokens
+    </p>
+
+    <div class="hero-viz">
+      <canvas id="heroCanvas" class="viz-canvas" role="img" aria-label="Step-zero attention over past tokens under standard bias-free RoPE versus Poisson Init"></canvas>
+      <div class="viz-controls" style="justify-content:center;margin-top:8px;">
+        <button id="heroPlayBtn" class="play-btn" type="button" aria-label="Play or pause head sweep" aria-pressed="false" title="Sweep across heads h = 0..15">
+          <svg id="heroPlayIcon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+          <svg id="heroPauseIcon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
         </button>
+        <div class="slider-inline" style="max-width:390px;">
+          <label for="heroHeadSlider">Head</label>
+          <input id="heroHeadSlider" type="range" min="0" max="15" step="1" value="0">
+          <span class="val" id="heroHeadVal">h = 0 (&tau;<sub>0</sub> = 1.0)</span>
+        </div>
       </div>
     </div>
   </header>
 
-  <main id="top">
-    <!-- ====================================================================
-         HERO SECTION (10-Second Problem -> Why -> Closed-Form Fix Hook)
-         ==================================================================== -->
-    <section class="hero">
-      <div class="container">
-        <div class="eyebrow">arXiv:2612.12933 &middot; Preprint &middot; MIT-Licensed PyTorch Package</div>
-        <h1 class="hero-title">Poisson-Kernel Attention Initialization for Sparse MoE Pretraining</h1>
-        <p class="hero-subtitle">
-          In fine-grained sparse MoE pretraining, bias-free rotary attention (RoPE) starts at a zero-gradient bilinear positional saddle that deeper layers escape first&mdash;leaving shallow attention idle and starving early routed experts below AdamW&rsquo;s \(\epsilon\) floor. <strong>Poisson Init</strong> breaks this saddle at step zero via closed-form pre-rotation RoPE biases and variance-matched \(W_o\) rescaling across every layer.
-        </p>
-
-        <div class="authors-block">
-          <div class="author-list">
-            <span>Jiang Wu<sup>*,1</sup></span>
-            <span>Yutong Song<sup>*,2</sup></span>
-            <span>Hongbo Wang<sup>3</sup></span>
-            <span>Guanghe Cao<sup>3</sup></span>
-            <span>Jeff Lei Liang<sup>4</sup></span>
-          </div>
-          <div class="affil-list">
-            <span><sup>1</sup>Independent Researcher</span>
-            <span><sup>2</sup>University of California, Irvine</span>
-            <span><sup>3</sup>Google DeepMind</span>
-            <span><sup>4</sup>Oracle</span>
-            <span><sup>*</sup>Equal contribution</span>
-          </div>
-        </div>
-
-        <div class="logo-strip" aria-label="Supporting institutions">
-          <a href="https://uci.edu/" target="_blank" rel="noopener" title="University of California, Irvine">
-            <img class="logo-uci logo-light-only" src="assets/logos/uci.png" width="266" height="45" decoding="async" alt="UC Irvine">
-            <img class="logo-uci logo-dark-only" src="assets/logos/uci-light.png" width="266" height="45" decoding="async" alt="UC Irvine">
-          </a>
-          <a href="https://deepmind.google/" target="_blank" rel="noopener" title="Google DeepMind">
-            <img class="logo-gdm logo-light-only" src="assets/logos/google-deepmind-color.png" width="1937" height="264" decoding="async" alt="Google DeepMind">
-            <img class="logo-gdm logo-dark-only" src="assets/logos/google-deepmind-wordmark-light.svg" width="144" height="20" decoding="async" alt="Google DeepMind">
-          </a>
-          <a href="https://www.oracle.com/" target="_blank" rel="noopener" title="Oracle">
-            <img class="logo-oracle" src="assets/logos/oracle.svg" width="136" height="18" decoding="async" alt="Oracle">
-          </a>
-        </div>
-
-        <div class="cta-row">
-          <a class="btn btn-arxiv" href="https://arxiv.org/abs/2612.12933" target="_blank" rel="noopener">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            Paper (arXiv:2612.12933)
-          </a>
-          <a class="btn" href="https://arxiv.org/pdf/2612.12933" target="_blank" rel="noopener">
-            PDF
-          </a>
-          <a class="btn btn-primary" href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.07 11.07 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
-            Code &amp; Configs (MIT)
-          </a>
-          <a class="btn" href="#kernel-lab">Interactive Kernel Lab &darr;</a>
-          <a class="btn" href="#quickstart">15-Line PyTorch Drop-In &darr;</a>
-        </div>
-
-        <!-- 4 Headline Stat Cards -->
-        <div class="headline-stats">
-          <div class="stat-card">
-            <div class="stat-value">39%</div>
-            <div class="stat-label">Fewer Training Tokens</div>
-            <div class="stat-detail">On 4.89B / 0.244B-active MLA MoE (top-8 of 512, 5.2B FineWeb-Edu tokens): matches Base 20k loss at 12.3k (&minus;0.0862 nats at 20k).</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value">31 / 31</div>
-            <div class="stat-label">Active Attention &amp; MoE Layers</div>
-            <div class="stat-detail">Wakes all 31 MoE blocks (32-layer model: dense B0 + MoE B1&ndash;31), cutting stalled params from 25.0% &rarr; 0.3% (attn) and 45.6% &rarr; 1.1% (experts).</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value">0</div>
-            <div class="stat-label">Kernel or Objective Changes</div>
-            <div class="stat-detail">Operator-compatible with MHA, GQA, and MLA (evaluated on DeepSeek-V3-style MLA MoE) on unmodified FlashAttention / SDPA &amp; AdamW.</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value">544</div>
-            <div class="stat-label">Scalars/Block &middot; ~1% Overhead</div>
-            <div class="stat-detail">Adds only \((H + 1) \times d_{\mathrm{rope}}\) trainable scalars/block (17,408 total on 4.89B MoE) with zero free hyperparameters.</div>
-          </div>
+  <div class="meta-bar">
+    <div class="meta-inner">
+      <div>
+        <div class="meta-label">Authors</div>
+        <div class="meta-val">
+          Jiang Wu<sup>*,1</sup>, Yutong Song<sup>*,2</sup>, Hongbo Wang<sup>3</sup>, Guanghe Cao<sup>3</sup>, Jeff Lei Liang<sup>4</sup>
         </div>
       </div>
-    </section>
-
-    <!-- ====================================================================
-         OVERVIEW: EPIGRAPH + 4-STAGE CAUSAL SUMMARY
-         ==================================================================== -->
-    <section id="overview" class="section">
-      <div class="container">
-        <div class="epigraph">
-          <blockquote>&ldquo;Only those items which I notice shape my mind&mdash;without selective interest, experience is an utter chaos.&rdquo;</blockquote>
-          <cite>&mdash; William James, <em>The Principles of Psychology</em> (Chapter 11, &ldquo;Attention&rdquo;)</cite>
-        </div>
-
-        <div class="section-kicker">Executive Summary</div>
-        <h2 class="section-title">Why Early MoE Layers Starve&mdash;and How Step-Zero Geometry Fixes It</h2>
-        <p class="section-lead">
-          Despite balanced routing and smooth loss curves, fine-grained sparse MoE checkpoints suffer shallow expert norm shrinkage and stalling&mdash;even in released open-weight models. Rather than a routing defect, starvation originates upstream in bias-free rotary attention.
-        </p>
-
-        <div class="causal-grid">
-          <div class="causal-card">
-            <div class="causal-step">1 &middot; Step-0 Bottleneck</div>
-            <h3>Bilinear RoPE Positional Saddle</h3>
-            <p>Under bias-free RoPE, every head starts as a \(1/t\) uniform prefix average. Purely positional logits pair token-shared query and key components bilinearly, so positional gradients vanish at \((\bar{q}_l, \bar{k}_l) = (0, 0)\).</p>
-          </div>
-          <div class="causal-card">
-            <div class="causal-step">2 &middot; Depth Asymmetry</div>
-            <h3>Cross-Layer Competition</h3>
-            <p>Deeper layers carry larger shared-input energy fractions early in training and escape uniformity first. Once deep blocks resolve local context, learning pressure on shallow attention subsides before it escapes.</p>
-          </div>
-          <div class="causal-card">
-            <div class="causal-step">3 &middot; Downstream Starvation</div>
-            <h3>Static Routing &amp; AdamW &epsilon; Floor</h3>
-            <p>Idle shallow attention passes context-free single-token states to MoE routers. Once experts fit this static mapping, gradients fade, top-\(k\) sparsity dilutes \(\sqrt{\hat{v}} &lt; \epsilon\), and weight decay shrinks weights.</p>
-          </div>
-          <div class="causal-card remedy">
-            <div class="causal-step">4 &middot; Closed-Form Remedy</div>
-            <h3>Full-Depth Poisson Init</h3>
-            <p>Pre-rotation RoPE biases \(b^{\mathrm{q}}_{h,f} = e^{-\tau_h\theta_f}(a, 0)^\top\) realize half-plane Poisson windows \(\kappa_h(\Delta) \propto \tau_h / (\tau_h^2 + \Delta^2)\) across <em>every</em> layer, while \(\gamma_h \bar{W}_{o,h}\) preserves initial residual variance.</p>
-          </div>
+      <div>
+        <div class="meta-label">Affiliations</div>
+        <div class="meta-val"><sup>1</sup>Independent &middot; <sup>2</sup>UC Irvine &middot; <sup>3</sup>Google DeepMind &middot; <sup>4</sup>Oracle &middot; <sup>*</sup>Equal contribution</div>
+      </div>
+      <div>
+        <div class="meta-label">Paper &amp; Code</div>
+        <div class="meta-links">
+          <a href="https://arxiv.org/abs/2612.12933" target="_blank" rel="noopener">arXiv:2612.12933</a>
+          <a href="https://arxiv.org/pdf/2612.12933" target="_blank" rel="noopener">PDF</a>
+          <a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener">GitHub (MIT)</a>
         </div>
       </div>
-    </section>
+    </div>
+  </div>
 
-    <!-- ====================================================================
-         INTERACTIVE LAB 1: HALF-PLANE POISSON KERNEL & VARIANCE SIMULATOR
-         ==================================================================== -->
-    <section id="kernel-lab" class="section">
-      <div class="container">
-        <div class="section-kicker">Interactive Mathematical Playground</div>
-        <h2 class="section-title">From Discrete RoPE Planes to the Half-Plane Poisson Kernel</h2>
-        <p class="section-lead">
-          Explore Algorithm 1 live in IEEE float64. Because RoPE log-frequencies \(\ln\theta_f = -f\ln\rho\) are uniformly spaced, exponentially damped pre-rotation biases turn each head&rsquo;s logit difference \(s_h(\Delta) - s_h(0)\) into a Riemann sum of Frullani&rsquo;s integral. Drag sliders or click a preset to inspect discretization error (\(\mathrm{TV}\)), the critical exponent \(\alpha = 2\), simultaneous reference overlays, and per-head variance matching \(\gamma_h\).
+  <!-- ======================================================================
+       3-COLUMN READING GRID (Sticky Left TOC | 720px Prose | Right Sidenotes)
+       ====================================================================== -->
+  <div class="content-grid" id="article-start">
+    <nav class="toc-rail" aria-label="Table of Contents">
+      <div class="toc-heading">Table of Contents</div>
+      <ul class="toc-list" id="tocList">
+        <li><a href="#sec-pathology" class="active" aria-current="location">1. Silent shallow starvation</a></li>
+        <li><a href="#sec-saddle">2. RoPE&rsquo;s (0, 0) saddle</a></li>
+        <li><a href="#sec-method">3. Poisson-kernel init</a></li>
+        <li><a href="#sec-results">4. 5B MoE pretraining</a></li>
+        <li><a href="#sec-code">5. 15-line PyTorch drop-in</a></li>
+        <li><a href="#sec-citation">Citation</a></li>
+      </ul>
+    </nav>
+
+    <main id="main-content" class="prose-main">
+    <article class="prose">
+      <!-- ==================================================================
+           1. SILENT SHALLOW STARVATION
+           ================================================================== -->
+      <h2 id="sec-pathology">1. Silent shallow starvation</h2>
+
+      <p>
+        <span class="sn"><strong>In released open-weight MoEs:</strong> <strong>MiMo-V2.5-Pro</strong> (70L, 384 experts) carries 1.8&ndash;4.5&times; smaller FP8 gate scales in Layers 1&ndash;15 with Layer-1 near-rank-1 collapse (58.7% top-SV energy, 0.43 inter-expert \(|\cos|\)). <strong>Qwen3.5-35B-A3B-Base</strong> shows a milder ~2&times; L0&ndash;L1 norm dip.</span>
+        In fine-grained sparse Mixture-of-Experts (MoE) pretraining&mdash;such as selecting 8 of 512 routed experts per token under AdamW&mdash;increasing expert sparsity exposes a silent early-layer pathology. Router load stays balanced and validation loss decreases smoothly, yet <strong>routed experts in shallow layers stop updating early in training and shrink in weight norm</strong>.
+      </p>
+
+      <p>
+        AdamW explains how the shrinkage happens once gradients fade: sparse top-\(k\) routing dilutes individual routed-expert gradient moments by \(s_r / \sqrt{kE} \approx 0.039\times\) relative to always-active shared parameters. When a coordinate&rsquo;s second moment \(\sqrt{\hat{v}}\) drops below \(\epsilon = 10^{-8}\), adaptive updates stall and decoupled weight decay erodes the weights. Lowering expert \(\epsilon\) by \(25\times\), however, restores norms without restoring validation loss (Table 4 in the paper: \(2.6995\) vs. \(2.7001\) nats)&mdash;showing that norm shrinkage is a symptom of missing upstream signal rather than the root cause.
+      </p>
+
+      <figure class="viz">
+        <div class="viz-question">How does shallow expert starvation manifest across all 31 MoE blocks?</div>
+        <div class="viz-sub">Step-20k layerwise diagnostics on the 5B sparse MoE (Blocks 1&ndash;31; hover or drag across blocks to inspect exact values)</div>
+        <div class="viz-legend" id="starveLegend">
+          <span class="viz-legend-item"><span class="viz-swatch" style="background:var(--watch-color);"></span>Standard RoPE (Base)</span>
+          <span class="viz-legend-item"><span class="viz-swatch" style="background:var(--primary-color);"></span>Poisson Init</span>
+          <span class="viz-legend-item" id="starveOverlayLeg" style="display:none;"><span class="viz-swatch" style="background:#b45309;"></span><span id="starveOverlayName"></span></span>
+        </div>
+        <canvas id="starveCanvas" class="viz-canvas" role="img" aria-label="Three-panel step-20k layerwise comparison of routing overlap, stalled parameters, and expert weight norms across 31 MoE blocks"></canvas>
+        <p class="viz-caption" id="starveCaption">
+          Under <strong>standard RoPE (Base)</strong>, shallow blocks B1&ndash;19 lock into static token-identity routing (<strong>87.9%</strong> top-8 overlap across B1&ndash;17), pushing <strong>89.2%</strong> of Block-1 expert parameters below AdamW&rsquo;s \(\epsilon\) floor and shrinking weight norms. <strong>Poisson Init</strong> restores context-dependent routing (<strong>42.1%</strong>), cuts mean expert stalling from <strong>45.6% to 1.1%</strong>, and sustains 2&ndash;3&times; norm growth across depth.
         </p>
-
-        <div class="lab-shell">
-          <!-- Preset Toolbar -->
-          <div class="lab-toolbar">
-            <div class="preset-group">
-              <span class="preset-label">Presets:</span>
-              <button class="chip active" type="button" aria-pressed="true" data-preset="default">5B Paper Default (h=0, P=16)</button>
-              <button class="chip" type="button" aria-pressed="false" data-preset="cauchy">Poisson vs. Cauchy Smearing (h=0)</button>
-              <button class="chip" type="button" aria-pressed="false" data-preset="subcritical">Sub-Critical &alpha; = 0.80 (Diverges)</button>
-              <button class="chip" type="button" aria-pressed="false" data-preset="supercritical">Super-Critical &alpha; = 3.20 (Contracts)</button>
-              <button class="chip" type="button" aria-pressed="false" data-preset="fan">All 16 Heads Multi-Scale Fan</button>
-              <button class="chip" type="button" aria-pressed="false" data-preset="coarse">Coarse P = 4 Planes</button>
-            </div>
-          </div>
-
-          <div class="lab-body">
-            <!-- Left Controls -->
-            <div class="lab-controls">
-              <div class="control-group">
-                <div class="control-header">
-                  <span>Step-0 Rotary Prior</span>
-                </div>
-                <div class="segmented" id="kernelKindGroup">
-                  <button type="button" class="seg-btn active" aria-pressed="true" data-kind="poisson">Poisson Init</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-kind="cauchy">Cauchy (Shifted)</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-kind="ladder">Freq. Ladder</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-kind="uniform">Bias-Free (1/t)</button>
-                </div>
-              </div>
-
-              <div class="control-group">
-                <div class="control-header">
-                  <span>Reference Ghost Overlay</span>
-                </div>
-                <div class="segmented-3" id="ghostGroup">
-                  <button type="button" class="seg-btn active" aria-pressed="true" data-ghost="uniform">1/t Uniform</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-ghost="alt">Poisson &harr; Cauchy</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-ghost="none">None</button>
-                </div>
-              </div>
-
-              <div class="control-group">
-                <div class="control-header">
-                  <span>Plot Mode &amp; X-Axis</span>
-                </div>
-                <div class="segmented" id="viewModeGroup">
-                  <button type="button" class="seg-btn active" aria-pressed="true" data-view="single">Single Head h</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-view="fan">All H Heads Fan</button>
-                </div>
-                <div class="segmented" id="axisScaleGroup" style="margin-top:4px;">
-                  <button type="button" class="seg-btn active" aria-pressed="true" data-scale="linear">Local &Delta; &in; [0, 16]</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-scale="log">Log Lookback &Delta;</button>
-                </div>
-              </div>
-
-              <div class="control-group">
-                <div class="control-header">
-                  <label for="headSlider">Head Index \(h\)</label>
-                  <span class="control-val" id="headVal">h = 0 (&tau;<sub>0</sub> = 1.00)</span>
-                </div>
-                <input type="range" id="headSlider" min="0" max="15" step="1" value="0">
-                <div class="control-hint">Geometric lookback ladder \(\tau_h = \theta_{\mathrm{base}}^{h / H}\) from sharp local (\(\tau_0 = 1\)) to global.</div>
-              </div>
-
-              <div class="control-group">
-                <div class="control-header">
-                  <label for="planesSlider">Rotary Planes \(P\)</label>
-                  <span class="control-val" id="planesVal">P = 16 (2P = 32)</span>
-                </div>
-                <input type="range" id="planesSlider" min="0" max="6" step="1" value="3">
-                <div class="control-hint">Log-frequency quadrature nodes in \([\theta_{\mathrm{base}}^{-1}, 1]\) (\(d_{\mathrm{rope}} = 2P\); 5B MLA uses \(P = 16\)).</div>
-              </div>
-
-              <div class="control-group">
-                <div class="control-header">
-                  <label for="alphaSlider">Amplitude Factor \(\alpha\)</label>
-                  <span class="control-val" id="alphaVal">&alpha; = 2.00 (critical)</span>
-                </div>
-                <input type="range" id="alphaSlider" min="0.40" max="3.60" step="0.05" value="2.00">
-                <div class="control-hint">
-                  Sets \(a^2 = \alpha\sqrt{d_{\mathrm{qk}}}\ln\rho \implies \kappa_{h,\alpha}(\Delta) \propto (\tau_h^2 + \Delta^2)^{-\alpha/2}\).
-                  <button type="button" id="resetAlphaBtn" style="border:none;background:none;color:var(--accent);font-weight:700;cursor:pointer;padding:0;font-size:0.76rem;">Snap to &alpha; = 2.00</button>
-                </div>
-              </div>
-
-              <div class="control-group">
-                <div class="control-header">
-                  <span>Heads \(H\), Context \(T\) &amp; \(\theta_{\mathrm{base}}\)</span>
-                </div>
-                <div class="segmented-4" id="headsCountGroup">
-                  <button type="button" class="seg-btn" aria-pressed="false" data-h="8">H=8</button>
-                  <button type="button" class="seg-btn active" aria-pressed="true" data-h="16">H=16</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-h="32">H=32</button>
-                  <button type="button" class="seg-btn" id="seqLenBtn" title="Cycle T = 1024, 2048, 4096">T=4096</button>
-                </div>
-                <div class="segmented" id="thetaBaseGroup" style="margin-top:4px;">
-                  <button type="button" class="seg-btn active" aria-pressed="true" data-theta="10000">&theta;<sub>base</sub> = 10k</button>
-                  <button type="button" class="seg-btn" aria-pressed="false" data-theta="500000">&theta;<sub>base</sub> = 500k</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Right Interactive Canvas Stage -->
-            <div class="lab-stage">
-              <div class="stage-header">
-                <h3 class="stage-title" id="kernelPlotTitle">Head <em>h</em> = 0 (&tau;<sub>0</sub> = 1.00): Step-0 Weight <em>p</em><sub><em>h</em></sub>(&Delta;) vs. Target &kappa;<sub><em>h</em></sub>(&Delta;)</h3>
-                <div class="legend-inline" id="kernelLegend">
-                  <span class="legend-item"><span class="legend-swatch" style="background:var(--accent);"></span><span class="legend-text">Realized <em>P</em>=16 RoPE <em>p</em><sub><em>h</em></sub>(&Delta;)</span></span>
-                  <span class="legend-item" style="color:var(--rust);"><span class="legend-swatch dashed"></span><span class="legend-text">Continuous target &kappa;<sub><em>h</em></sub>(&Delta;)</span></span>
-                  <span class="legend-item" style="color:var(--teal);"><span class="legend-swatch" style="background:var(--teal);"></span><span class="legend-text">Scale &tau;<sub><em>h</em></sub></span></span>
-                </div>
-              </div>
-
-              <div class="canvas-wrap">
-                <canvas id="kernelCanvas" role="img" aria-label="Interactive step-zero attention window plot"></canvas>
-                <div class="canvas-tooltip" id="kernelTooltip"></div>
-              </div>
-
-              <!-- Secondary Compact Canvas: Per-Head Gamma_h OR 116x Variance Spike -->
-              <div class="stage-header" style="margin-top:2px;">
-                <h3 class="stage-title" id="gammaPlotTitle" style="font-size:0.86rem;">Per-Head Output Rescaling \(\gamma_h = \min\bigl(1, \sqrt{N_h / N_{\mathrm{u}}}\bigr)\) <span style="font-weight:400;color:var(--muted);">(click or drag bars to select head)</span></h3>
-                <div style="display:flex;gap:5px;" id="gammaModeGroup">
-                  <button type="button" class="chip active" aria-pressed="true" data-gmode="gamma" style="padding:3px 9px;font-size:0.74rem;">Rescaling &gamma;<sub><em>h</em></sub></button>
-                  <button type="button" class="chip" aria-pressed="false" data-gmode="variance" style="padding:3px 9px;font-size:0.74rem;">116&times; Variance Spike</button>
-                </div>
-              </div>
-              <div class="canvas-wrap compact">
-                <canvas id="gammaCanvas" role="img" aria-label="Per-head W_o variance rescaling factors gamma_h"></canvas>
-              </div>
-
-              <!-- 6 Live Readout Cards -->
-              <div class="readout-grid">
-                <div class="readout-card">
-                  <div class="readout-label">Target Scale \(\tau_h\) vs. Emp. Median</div>
-                  <div class="readout-val" id="roScale">1.00 vs. 1 tok</div>
-                  <div class="readout-sub" id="roScaleSub">&alpha; = 2 calibrates &tau;<sub><em>h</em></sub> as median lookback</div>
-                </div>
-                <div class="readout-card">
-                  <div class="readout-label" id="roTVLabel">Discretization Error \(\mathrm{TV}(p_h, \kappa_h)\)</div>
-                  <div class="readout-val" id="roTV">0.0978 (9.8%)</div>
-                  <div class="readout-sub" id="roTVSub">Total-variation distance vs. continuous target</div>
-                </div>
-                <div class="readout-card">
-                  <div class="readout-label">Effective Pooled Tokens \(N_h(t_{\mathrm{mid}})\)</div>
-                  <div class="readout-val" id="roNh">3.96 tok</div>
-                  <div class="readout-sub" id="roNuSub">vs. uniform harmonic <em>N</em><sub>u</sub> = 460.5</div>
-                </div>
-                <div class="readout-card">
-                  <div class="readout-label" id="roVarLabel">Unscaled Variance Inflation</div>
-                  <div class="readout-val" id="roVarRaw">116.4&times;</div>
-                  <div class="readout-sub" id="roVarScaled">After &gamma;<sub><em>h</em></sub><span style="text-decoration:overline;"><em>W</em></span><sub><em>o,h</em></sub>: <strong>1.00&times;</strong> of uniform</div>
-                </div>
-                <div class="readout-card">
-                  <div class="readout-label">\(W_o\) Rescaling Factor \(\gamma_h\)</div>
-                  <div class="readout-val" id="roGamma">0.0927</div>
-                  <div class="readout-sub" id="roGammaSub">Non-zero slice preserves step-0 gradients</div>
-                </div>
-                <div class="readout-card">
-                  <div class="readout-label">Bias Amplitude \(a\) &amp; Added Scalars</div>
-                  <div class="readout-val" id="roAmp">a = 3.359 &middot; 544</div>
-                  <div class="readout-sub" id="roAmpSub">(16 + 1) &times; 32 scalars/block (<em>d</em><sub>qk</sub> = 96)</div>
-                </div>
-              </div>
-
-              <!-- Dynamic Verdict Banner -->
-              <div class="status-banner good" id="kernelVerdict" aria-live="polite">
-                <strong>Critical Poisson calibration (&alpha; = 2.00, <em>P</em> = 16):</strong> Realizes &kappa;<sub><em>h</em></sub>(&Delta;) &prop; &tau;<sub><em>h</em></sub> / (&tau;<sub><em>h</em></sub><sup>2</sup> + &Delta;<sup>2</sup>) with <strong>TV = 9.8%</strong>, median lookback calibrated to &tau;<sub>0</sub> = 1.00, and &gamma;<sub>0</sub> = 0.093 neutralizing the 116.4&times; variance spike.
-              </div>
-            </div>
-          </div>
+        <div class="viz-controls" role="group" aria-label="Compare baseline overlay against Base and Poisson Init">
+          <span style="font-size:12.5px;font-weight:600;color:var(--muted-color);">Compare against Base &amp; Poisson Init:</span>
+          <button type="button" class="pill-toggle active" data-overlay="none" aria-pressed="true">None</button>
+          <button type="button" class="pill-toggle" data-overlay="shortconv" aria-pressed="false">ShortConv</button>
+          <button type="button" class="pill-toggle" data-overlay="llal" aria-pressed="false">LLAL (Block-1 aux)</button>
+          <button type="button" class="pill-toggle" data-overlay="poschannel" aria-pressed="false">PosChannel (B0&ndash;19)</button>
         </div>
+      </figure>
 
-        <!-- 3 Closed-Form Equation Cards -->
-        <div class="formula-grid">
-          <div class="formula-card">
-            <h3>1. Pre-Rotation Biases &amp; Frullani Sum</h3>
-            <div class="math-box">
-              \[b^{\mathrm{k}}_f = (a, 0)^\top,\quad b^{\mathrm{q}}_{h,f} = e^{-\tau_h \theta_f} b^{\mathrm{k}}_f\]
-            </div>
-            <p>
-              Adding biases before \(R(t\theta_f)\) cancels absolute position to relative angle \(-\theta_f\Delta\). Since \(\ln\theta_f = -f\ln\rho\), \(s_h(\Delta) - s_h(0)\) discretizes \(2\int_0^\infty e^{-\tau_h\theta}\frac{\cos(\theta\Delta)-1}{\theta}\,\mathrm{d}\theta = -\ln(1 + \Delta^2/\tau_h^2)\).
-            </p>
-          </div>
-          <div class="formula-card">
-            <h3>2. Unique Critical Amplitude \(\alpha = 2\)</h3>
-            <div class="math-box">
-              \[a^2 = 2\sqrt{d_{\mathrm{qk}}}\,\ln\rho,\quad \tau_h = \theta_{\mathrm{base}}^{h/H}\]
-            </div>
-            <p>
-              General \(a^2 = \alpha\sqrt{d_{\mathrm{qk}}}\ln\rho\) induces \((\tau_h^2 + \Delta^2)^{-\alpha/2}\). For \(\alpha \le 1\), local mass vanishes as \(T \to \infty\); \(1 &lt; \alpha &lt; 2\) leaks mass past \(\tau_h\); \(\alpha &gt; 2\) contracts inside \(\tau_h\). Only \(\alpha = 2\) makes \(\tau_h\) the exact median lookback.
-            </p>
-          </div>
-          <div class="formula-card">
-            <h3>3. Variance-Matched \(W_o\) Rescaling</h3>
-            <div class="math-box">
-              \[\gamma_h = \min\Bigl\{1,\, \sqrt{N_h / N_{\mathrm{u}}}\Bigr\},\quad W_{o,h} = \gamma_h \bar{W}_{o,h}\]
-            </div>
-            <p>
-              With \(N_h = (\sum p_h^2)^{-1}\) at \(t_{\mathrm{mid}} = \lfloor T/2 \rfloor + 1\) and \(N_{\mathrm{u}} = T / \sum_{t=1}^T t^{-1}\), rescaling matches uniform-attention residual variance while outperforming zeroed \(W_o = 0\) (\(31/31\) vs. \(26/31\) active attention).
-            </p>
-          </div>
-        </div>
+      <!-- ==================================================================
+           2. UPSTREAM ROOT CAUSE: ROPE'S (0, 0) POSITIONAL SADDLE
+           ================================================================== -->
+      <h2 id="sec-saddle">2. Upstream root cause: RoPE&rsquo;s (0, 0) saddle</h2>
 
-        <!-- Paper Schematic & Architecture Figures -->
-        <div class="two-col-figures">
-          <div class="figure-panel" style="margin-top:0;">
-            <div class="figure-img-wrap" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Enlarge Figure 1: Step-zero multi-scale Poisson attention windows" data-lightbox="assets/figures/fig1_poisson_windows.png" data-caption="Figure 1: Step-zero multi-scale Poisson attention windows across heads over the past token sequence, breaking standard bias-free RoPE's 1/t uniform average.">
-              <img src="assets/figures/fig1_poisson_windows.png" width="1801" height="1285" loading="lazy" decoding="async" alt="Figure 1: Multi-scale step-zero half-plane Poisson attention windows over past tokens">
-            </div>
-            <div class="figure-caption">
-              <strong>Figure 1 (Step-Zero Multi-Scale Windows).</strong> Rather than starting every head at standard RoPE&rsquo;s flat \(1/t\) prefix average (red dashed), Poisson Init spaces head lookback scales \(\tau_h = \theta_{\mathrm{base}}^{h/H}\) geometrically from sharp local focus (\(\tau_0 = 1\)) to broad global context (click or press Enter on any figure to zoom).
-            </div>
-          </div>
-          <div class="figure-panel" style="margin-top:0;">
-            <div class="figure-img-wrap" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Enlarge Figure 3: Operator-preserving placement of Poisson Init" data-lightbox="assets/figures/fig_method_arch.png" data-caption="Figure 3: Poisson Init modifies a rotary attention block in two places outside the core attention kernel: pre-rotation biases before RoPE and per-head gamma_h rescaling on W_o.">
-              <img src="assets/figures/fig_method_arch.png" width="1400" height="1219" loading="lazy" decoding="async" alt="Figure 3: Poisson Init integration around unmodified RoPE and Softmax Attention">
-            </div>
-            <div class="figure-caption">
-              <strong>Figure 3 (Operator-Preserving Placement).</strong> Both pre-rotation bias addition and \(\gamma_h\) output rescaling sit outside RoPE and Softmax Attention, leaving FlashAttention kernels untouched.
-            </div>
-          </div>
-        </div>
+      <p>
+        <span class="sn">&ldquo;Only those items which I notice shape my mind&mdash;without selective interest, experience is an utter chaos.&rdquo; &mdash; William James, <em>The Principles of Psychology</em></span>
+        Because MoE experts act token-wise, they depend on upstream attention to mix surrounding tokens. Under standard bias-free rotary position embeddings (RoPE), independent zero-mean query and key projections give every past position the same expected dot product, so at position \(t\) every head begins as a flat \(1/t\) uniform average over the causal prefix.
+      </p>
+
+      <p>
+        Acquiring a content-independent preference for nearby tokens requires a token-shared component in queries and keys (\(\bar{q}_l = W_{q,l}\bar{x}_l\), \(\bar{k}_l = W_{k,l}\bar{x}_l\)) that RoPE&rsquo;s relative rotation turns into a distance-dependent score. Because this purely positional term pairs \(\bar{q}_l\) and \(\bar{k}_l\) <strong>bilinearly</strong>, its gradient vanishes at \((\bar{q}_l, \bar{k}_l) = (0, 0)\). Near this origin, positional alignment escapes uniformity at rate \(r_l \propto \chi_l g_l \frac{\ln T}{T}\), where \(\chi_l\) measures shared-input coupling and \(g_l\) is local-context utility.
+      </p>
+
+      <p>
+        Early in training, deeper blocks carry a much higher shared-input energy fraction (\(13\text{--}23\%\) in Blocks 19&ndash;31 vs. \(0.2\text{--}10\%\) in Blocks 0&ndash;18 at step 500) and escape uniformity first. Once deep blocks resolve local context, <strong>cross-layer competition</strong> removes learning pressure \(g_l\) on shallow attention before its heads ever escape uniformity&mdash;leaving shallow routers with context-free single-token embeddings.
+      </p>
+
+      <div class="callout watch">
+        <span class="callout-title">Watch &middot; Why partial workarounds shift starvation rather than curing it</span>
+        Two conditions follow directly from this mechanism. First, attention must start <em>away</em> from \((0, 0)\) at step zero (zero-initialized learnable biases sit on the same stationary point). Second, initialization must cover <strong>every layer</strong>: initializing only shallow blocks (such as Blocks 0&ndash;19 in <strong>PosChannel</strong> or <em>Local (Shallow)</em>) wakes the initialized prefix at the expense of starving uninitialized deep blocks.
       </div>
-    </section>
 
-    <!-- ====================================================================
-         SECTION 3: MECHANISTIC DIAGNOSIS & OPEN-WEIGHT MOE AUDIT
-         ==================================================================== -->
-    <section id="mechanism" class="section">
-      <div class="container">
-        <div class="section-kicker">Mechanistic Diagnosis &amp; Checkpoint Audit</div>
-        <h2 class="section-title">Silent Early-Layer Starvation in Training and Released Open-Weight MoEs</h2>
-        <p class="section-lead">
-          Near the bias-free origin \((\bar{q}_l, \bar{k}_l) = (0, 0)\), positional alignment in layer \(l\) grows at rate \(r_l \propto \chi_l g_l \frac{\ln T}{T}\) and escapes uniformity in time \(n_l^\star \propto r_l^{-1}\ln(1/\alpha_0)\). Deeper blocks carry stronger shared-input coupling \(\chi_l\), escape first, and collapse shallow context utility \(g_l\)&mdash;leaving shallow routed experts trapped in static single-token routing and sub-\(\epsilon\) shrinkage.
-        </p>
+      <!-- ==================================================================
+           3. POISSON-KERNEL INITIALIZATION & VARIANCE MATCHING
+           ================================================================== -->
+      <h2 id="sec-method">3. Poisson-kernel initialization</h2>
 
-        <div class="figure-panel" style="margin-top:0;">
-          <div class="figure-img-wrap" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Enlarge Figure 2: Starvation trajectory in 5B standard pretraining" data-lightbox="assets/figures/fig_mechanism.png" data-caption="Figure 2: Evolution of routed experts across all 31 MoE blocks during 20k-step standard pretraining of a 5B sparse MoE: (a) same-token top-8 routing overlap, (b) parameters with sqrt(v_hat) < epsilon, and (c) median expert Frobenius norms relative to initialization.">
-            <img src="assets/figures/fig_mechanism.png" width="2000" height="706" loading="lazy" decoding="async" alt="Figure 2: Early-layer routed-expert starvation across 31 MoE blocks in 5B Base pretraining">
-          </div>
-          <div class="figure-caption">
-            <strong>Figure 2 (Starvation Trajectory in 5B Standard Pretraining).</strong> Shallow blocks (red) settle into <strong>(a)</strong> high-overlap static token routing (87.9% across B1&ndash;17), <strong>(b)</strong> widespread parameter stalling below AdamW&rsquo;s \(\epsilon = 10^{-8}\) floor (\(\sqrt{\hat{v}} &lt; \epsilon\), reaching 89% in Block 1), and <strong>(c)</strong> weight-norm shrinkage after an early peak, whereas deep blocks (blue) sustain context-sensitive routing, near-zero stalling, and steady norm growth.
-          </div>
-        </div>
+      <p>
+        <span class="sn"><strong>Negligible footprint:</strong> Because \(e^{-\tau_h\theta_f}\) sits only on the query side, a single key bias \(b^{\mathrm{k}} \in \mathbb{R}^{d_{\mathrm{rope}}}\) broadcasts across all heads in MHA, GQA, and decoupled MLA&mdash;adding \((H + 1)d_{\mathrm{rope}} = 544\) scalars per block (\(17{,}408\) total on a 4.89B model) outside FlashAttention.</span>
+        <strong>Poisson Init</strong> breaks this positional saddle at step zero without changing RoPE, the softmax attention kernel, or the training loss. On each rotary plane \(f \in \{0, \dots, P-1\}\) with frequency \(\theta_f = \rho^{-f}\) (\(\rho = \theta_{\mathrm{base}}^{1/P}\)), we add a shared key bias and an exponentially damped per-head query bias <em>before</em> applying the position rotation \(R(t\theta_f)\):
+      </p>
 
-        <!-- Open-Weight MoE Audit Cards -->
-        <div class="audit-grid">
-          <div class="audit-card">
-            <span class="audit-tag severe">Severe Norm Dip + Rank Collapse</span>
-            <h3>MiMo-V2.5-Pro</h3>
-            <div class="audit-meta">L = 70 layers &middot; E = 384 routed experts (FP8)</div>
-            <p>
-              Shallow Layers 1&ndash;15 exhibit <strong>1.8&ndash;4.5&times; smaller</strong> FP8 gate (\(w_1\)) quantization-scale norms than deep Layers 17&ndash;68, alongside Layer-1 <strong>near-rank-1 directional collapse</strong> (58.7% top singular-value energy and 0.43 mean inter-expert \(|\cos|\), vs. 16.5% and 0.03 at Layer 25).
-            </p>
-          </div>
-          <div class="audit-card">
-            <span class="audit-tag mild">Leading-Layer Norm Dip</span>
-            <h3>Qwen3.5-35B-A3B-Base</h3>
-            <div class="audit-meta">L = 40 layers &middot; E = 256 routed experts</div>
-            <p>
-              Shows a milder leading-layer Frobenius norm dip of <strong>&approx;2&times;</strong> at Layers 0&ndash;1 relative to deeper Layers 7&ndash;39, without collinear directional collapse (inter-expert \(|\cos| \le 0.013\)).
-            </p>
-          </div>
-          <div class="audit-card">
-            <span class="audit-tag sphere">Norm-Constrained Reference</span>
-            <h3>Marin-Snowball-67B-A2B</h3>
-            <div class="audit-meta">Sphere-projected Hyperball / AdamH updates</div>
-            <p>
-              Spherical projection holds expert Frobenius norms fixed (16.6&ndash;18.2), yet shifts early-layer optimization pressure into <strong>4&ndash;24&times; inflated</strong> unconstrained shallow router and attention-gate norms (320.1 router norm and 15.8 gate norm at Layer 0 vs. 13.3&ndash;15.3 and 2.0&ndash;3.5 at Layers 23&ndash;25).
-            </p>
-          </div>
-        </div>
-
-        <div class="figure-panel">
-          <div class="figure-img-wrap" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Enlarge Appendix Figure 7: Open-weight MoE checkpoint audit" data-lightbox="assets/figures/fig_app_open_moe.png" data-caption="Appendix Figure 7: Layerwise routed-expert weight magnitudes in released open-weight sparse MoE checkpoints: (a) MiMo-V2.5-Pro FP8 quantization scales and (b) Qwen3.5-35B-A3B-Base Frobenius norms.">
-            <img src="assets/figures/fig_app_open_moe.png" width="1800" height="576" loading="lazy" decoding="async" alt="Open-weight sparse MoE layerwise weight audit on MiMo-V2.5-Pro and Qwen3.5-35B-A3B-Base">
-          </div>
-          <div class="figure-caption">
-            <strong>Open-Weight Checkpoint Audit (Appendix A.1).</strong> Layerwise routed-expert weight magnitudes in released open-weight checkpoints: <strong>(a)</strong> FP8 quantization scales in MiMo-V2.5-Pro and <strong>(b)</strong> Frobenius norms in Qwen3.5-35B-A3B-Base.
-          </div>
-        </div>
+      <div class="eq-block">
+        \[
+          b^{\mathrm{k}}_f = (a, 0)^\top,\qquad
+          b^{\mathrm{q}}_{h,f} = e^{-\tau_h \theta_f}\,b^{\mathrm{k}}_f,\qquad
+          a^2 = 2\sqrt{d_{\mathrm{qk}}}\,\ln\rho,\qquad
+          \tau_h = \theta_{\mathrm{base}}^{h / H}.
+        \]
       </div>
-    </section>
 
-    <!-- ====================================================================
-         INTERACTIVE LAB 2: 5B SPARSE MOE PRETRAINING EXPLORER
-         ==================================================================== -->
-    <section id="experiments" class="section">
-      <div class="container">
-        <div class="section-kicker">Empirical Results &amp; Interactive Explorer</div>
-        <h2 class="section-title">5B Sparse MoE Pretraining (4.89B Total / 0.244B Active, 8 of 512 Experts)</h2>
-        <p class="section-lead">
-          All runs share the exact same 32-layer DeepSeek-V3-style decoupled MLA + fine-grained aux-loss-free sigmoid MoE backbone (\(T = 4096\), \(0.26\text{M}\) tokens/step, \(5.2\text{B}\) FineWeb-Edu tokens over 20k steps, standard AdamW \(\epsilon = 10^{-8}\), identical batch order and RNG seed). Select any method below to inspect its convergence trajectory, token efficiency, and 31-block spatial activation profile.
+      <p>
+        Rotating queries at \(t\) and keys at \(t - \Delta\) cancels absolute position to relative angle \(-\theta_f\Delta\), giving positional logit \(s_h(\Delta) = 2\ln\rho \sum_{f=0}^{P-1} e^{-\tau_h\theta_f}\cos(\theta_f\Delta)\). Because the log-frequencies \(\ln\theta_f = -f\ln\rho\) are uniformly spaced, the softmax logit difference \(s_h(\Delta) - s_h(0)\) is a log-frequency Riemann sum of <strong>Frullani&rsquo;s integral</strong>, \(2\int_0^\infty e^{-\tau_h\theta}\frac{\cos(\theta\Delta)-1}{\theta}\,\mathrm{d}\theta = -\ln(1 + \Delta^2/\tau_h^2)\), yielding causal <strong>half-plane Poisson windows</strong> \(\kappa_h(\Delta) \propto \tau_h / (\tau_h^2 + \Delta^2)\).
+      </p>
+
+      <p>
+        Why is the factor \(\alpha = 2\) in \(a^2 = \alpha\sqrt{d_{\mathrm{qk}}}\ln\rho\) fixed rather than tuned? General \(\alpha &gt; 0\) induces \((\tau_h^2 + \Delta^2)^{-\alpha/2}\): for \(\alpha \le 1\), the normalizer diverges with context length \(T\); for \(1 &lt; \alpha &lt; 2\), more than half of the mass leaks beyond \(\tau_h\); and for \(\alpha &gt; 2\), the window contracts inside \(\tau_h\). <strong>Only \(\alpha = 2\) splits half-plane mass evenly at \(\tau_h\)</strong>, calibrating \(\tau_h\) directly as head \(h\)&rsquo;s median lookback distance with zero free hyperparameters.
+      </p>
+
+      <p>
+        Finally, sharp local windows average over far fewer tokens (\(N_0 \approx 3.96\) effective tokens at mid-context \(t_{\mathrm{mid}} = \lfloor T/2 \rfloor + 1\), vs. sequence-averaged uniform harmonic mean \(N_{\mathrm{u}} = T / \sum_{t=1}^T t^{-1} \approx 460.5\) at \(T = 4096\)), which would inflate step-zero residual write variance by <strong>\(116\times\)</strong>. Rather than zeroing \(W_o = 0\) (which mutes step-zero context delivery and degrades active attention from \(31/31\) to \(26/31\)), we rescale each head&rsquo;s initial output slice \(\bar{W}_{o,h}\) by \(\gamma_h = \min\bigl\{1, \sqrt{N_h / N_{\mathrm{u}}}\bigr\}\).
+      </p>
+
+      <figure class="viz">
+        <div class="viz-question">How closely do \(P\) discrete RoPE planes realize the Poisson kernel&mdash;and why is \(\alpha = 2\) critical?</div>
+        <div class="viz-sub">Live IEEE float64 evaluation of Algorithm 1 (\(H = 16, \theta_{\mathrm{base}} = 10^4, T = 4096\))</div>
+        <div class="viz-legend">
+          <span class="viz-legend-item"><span class="viz-swatch" style="background:var(--primary-color);"></span><span>Realized \(P\)-plane RoPE \(p_h(\Delta)\)</span></span>
+          <span class="viz-legend-item"><span class="viz-swatch" style="border-top:2px dashed var(--slate-data);background:transparent;height:0;"></span><span>Continuous target \(\kappa_h(\Delta)\)</span></span>
+          <span class="viz-legend-item"><span class="viz-swatch" style="border-top:2px dashed var(--rec-color);background:transparent;height:0;"></span><span>Median scale \(\tau_h\)</span></span>
+          <span class="viz-legend-item" id="cauchyLeg" style="display:none;"><span class="viz-swatch" style="background:var(--watch-color);"></span><span>Shifted Cauchy (\(\Delta = \tau_h\))</span></span>
+        </div>
+        <div class="viz-two-col">
+          <canvas id="kernelCanvas" class="viz-canvas" role="img" aria-label="Realized P-plane RoPE step-zero weights versus continuous target kernel"></canvas>
+          <canvas id="varianceCanvas" class="viz-canvas" role="img" aria-label="Per-head unscaled residual variance spike versus gamma_h rescaled variance across 16 heads"></canvas>
+        </div>
+        <p class="viz-caption" id="kernelCaption">
+          At <strong>h = 0 (&tau;<sub>0</sub> = 1.00, P = 16, &alpha; = 2.0)</strong>, aligned Poisson damping matches its continuous target within <strong>TV = 0.10</strong> (1.1%&ndash;4.3% on all \(h \ge 1\)), while multiplying \(\bar{W}_{o,0}\) by <strong>&gamma;<sub>0</sub> = 0.093</strong> neutralizes the <strong>116.4&times;</strong> unscaled variance spike to <strong>1.00&times;</strong>.
         </p>
-
-        <div class="lab-shell">
-          <div class="lab-toolbar">
-            <div class="method-pills" id="methodSelector">
-              <button type="button" class="method-btn active" aria-pressed="true" data-method="poisson"><span class="dot dot-poisson"></span>Poisson Init (Ours)</button>
-              <button type="button" class="method-btn" aria-pressed="false" data-method="poschannel"><span class="dot dot-poschannel"></span>PosChannel (B0&ndash;19)</button>
-              <button type="button" class="method-btn" aria-pressed="false" data-method="llal"><span class="dot dot-llal"></span>LLAL (Block-1 Aux Loss)</button>
-              <button type="button" class="method-btn" aria-pressed="false" data-method="shortconv"><span class="dot dot-shortconv"></span>ShortConv (B1&ndash;19)</button>
-              <button type="button" class="method-btn" aria-pressed="false" data-method="base"><span class="dot dot-base"></span>Base (Standard RoPE)</button>
-            </div>
+        <div class="viz-controls-grid">
+          <div class="slider-inline">
+            <label for="kHeadSlider">Head</label>
+            <input id="kHeadSlider" type="range" min="0" max="15" step="1" value="0">
+            <span class="val" id="kHeadVal">h = 0</span>
           </div>
-
-          <div class="emp-layout">
-            <!-- Left: Interactive Validation Loss & Token Savings Canvas -->
-            <div style="display:flex;flex-direction:column;gap:12px;min-width:0;">
-              <div class="stage-header">
-                <h3 class="stage-title">Validation Loss Trajectory &amp; Token-Savings Intercept</h3>
-                <div style="display:flex;gap:5px;" id="lossZoomGroup">
-                  <button type="button" class="chip active" aria-pressed="true" data-zoom="zoom" style="padding:3px 9px;font-size:0.74rem;">5k&ndash;20k Convergence</button>
-                  <button type="button" class="chip" aria-pressed="false" data-zoom="full" style="padding:3px 9px;font-size:0.74rem;">Full 1k&ndash;20k</button>
-                </div>
-              </div>
-              <div class="canvas-wrap">
-                <canvas id="lossCanvas" role="img" aria-label="20k-step validation loss comparison chart"></canvas>
-                <div class="canvas-tooltip" id="lossTooltip"></div>
-              </div>
-              <div class="control-hint">
-                Hover or tap checkpoints (1k, 5k, 10k, 15k, 20k) to inspect exact validation losses and gaps. Dashed green guide marks where <strong>Poisson Init</strong> reaches the selected baseline&rsquo;s 20k-step loss (duplicate-Base 20k drift is only \(0.0014\) nats).
-              </div>
-            </div>
-
-            <!-- Right: Method Spotlight, 31-Block Spatial Strip & Depth Utilization Bars -->
-            <div class="method-spotlight">
-              <div>
-                <div class="spotlight-header">
-                  <h3 class="spotlight-name" id="spotName">Poisson Init (Ours)</h3>
-                  <span class="spotlight-badge" id="spotBadge">&minus;0.0862 nats &middot; 39% tokens saved</span>
-                </div>
-                <p id="spotDesc" style="font-size:0.83rem;color:var(--ink-secondary);margin:7px 0 0;line-height:1.5;">
-                  Prescribes closed-form multi-scale half-plane Poisson windows + variance-matched &gamma;<sub><em>h</em></sub><span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em></sub> across all 32 blocks at step 0. Uniquely activates all 31 MoE attention layers and all 31 routed-expert layers without changing FlashAttention or the loss.
-                </p>
-              </div>
-
-              <div class="spotlight-metrics">
-                <div class="spot-kpi">
-                  <div class="spot-kpi-label">20k Validation Loss &darr;</div>
-                  <div class="spot-kpi-val" id="spotLoss">2.7001 nats</div>
-                  <div class="spot-kpi-sub" id="spotLossSub">&minus;0.0862 nats vs. Base</div>
-                </div>
-                <div class="spot-kpi">
-                  <div class="spot-kpi-label">Token Efficiency &uarr;</div>
-                  <div class="spot-kpi-val" id="spotTokens">&minus;39% tokens</div>
-                  <div class="spot-kpi-sub" id="spotTokensSub">Matches Base 20k at 12.3k</div>
-                </div>
-                <div class="spot-kpi">
-                  <div class="spot-kpi-label">Focused Heads &uarr;</div>
-                  <div class="spot-kpi-val" id="spotHeads">375 / 512</div>
-                  <div class="spot-kpi-sub" id="spotHeadsSub">Scale Spearman <em>r</em> = +0.71</div>
-                </div>
-                <div class="spot-kpi">
-                  <div class="spot-kpi-label">8&times;H100 Step Overhead</div>
-                  <div class="spot-kpi-val" id="spotRuntime">~1%</div>
-                  <div class="spot-kpi-sub" id="spotRuntimeSub">544 scalars / block</div>
-                </div>
-              </div>
-
-              <!-- Live 31-Block Spatial Attention Map (B1..B31 from Figure 5) -->
-              <div class="block-strip-box">
-                <div class="block-strip-head">
-                  <span>Active Attention Across MoE Blocks B1&ndash;B31 <span style="white-space:nowrap;">(\(\Delta\mathcal{L} \ge 0.005\))</span></span>
-                  <span class="tabular" id="blockStripCount" style="color:var(--accent);white-space:nowrap;flex-shrink:0;">31 / 31 active</span>
-                </div>
-                <div class="block-strip-cells" id="blockStripCells" aria-label="31-block spatial attention activation strip"></div>
-                <div class="block-strip-bands">
-                  <span>B1&ndash;2</span>
-                  <span>B3&ndash;10</span>
-                  <span>B11&ndash;19</span>
-                  <span>B20&ndash;31 (deep)</span>
-                </div>
-              </div>
-
-              <div class="depth-band-bars">
-                <div class="band-row">
-                  <span>Active Attn.</span>
-                  <div class="band-track"><div class="band-fill" id="barAttnActive" style="width:100%;background:var(--accent);"></div></div>
-                  <strong class="tabular" id="lblAttnActive" style="text-align:right;">31 / 31</strong>
-                </div>
-                <div class="band-row">
-                  <span>Active Experts</span>
-                  <div class="band-track"><div class="band-fill" id="barExpActive" style="width:100%;background:var(--teal);"></div></div>
-                  <strong class="tabular" id="lblExpActive" style="text-align:right;">31 / 31</strong>
-                </div>
-                <div class="band-row">
-                  <span>Attn. Stalled &darr;</span>
-                  <div class="band-track"><div class="band-fill" id="barAttnStall" style="width:0.6%;background:var(--rust);"></div></div>
-                  <strong class="tabular" id="lblAttnStall" style="text-align:right;">0.3%</strong>
-                </div>
-                <div class="band-row">
-                  <span>Expert Stalled &darr;</span>
-                  <div class="band-track"><div class="band-fill" id="barExpStall" style="width:2.2%;background:var(--rust);"></div></div>
-                  <strong class="tabular" id="lblExpStall" style="text-align:right;">1.1%</strong>
-                </div>
-              </div>
-            </div>
+          <div class="slider-inline">
+            <label for="kPlaneSlider">Planes</label>
+            <input id="kPlaneSlider" type="range" min="0" max="5" step="1" value="2">
+            <span class="val" id="kPlaneVal">P = 16</span>
           </div>
+          <div class="slider-inline">
+            <label for="kAlphaSlider">Exponent</label>
+            <input id="kAlphaSlider" type="range" min="0.60" max="3.40" step="0.10" value="2.00">
+            <span class="val" id="kAlphaVal">&alpha; = 2.0</span>
+          </div>
+          <button type="button" class="pill-toggle" id="cauchyToggle" aria-pressed="false">Compare shifted Cauchy</button>
+        </div>
+      </figure>
+
+      <!-- ==================================================================
+           4. 5B SPARSE MOE PRETRAINING RESULTS
+           ================================================================== -->
+      <h2 id="sec-results">4. 5B sparse MoE pretraining</h2>
+
+      <p>
+        <span class="sn"><strong>Priors adapt freely:</strong> Initialized heads do not stay frozen positional windows. By step 20k, Poisson Init develops <strong>375 / 512</strong> content-focused heads (\(H &lt; 0.6\)) and <strong>0</strong> uniform heads (vs. 220 focused in Base and 30 uniform in LLAL), while preserving within-block scale ordering (Spearman \(r = +0.71\) vs. \([-0.03, +0.02]\)).</span>
+        We pretrain a DeepSeek-V3-style decoupled MLA + fine-grained aux-loss-free sigmoid MoE at the 5B scale (\(4.89\text{B}\) total / \(0.244\text{B}\) active parameters, \(L = 32\) with dense Block 0 and MoE Blocks 1&ndash;31, \(H = 16\) heads with \(P = 16\) rotary planes, \(k = 8\) of \(E = 512\) routed experts + 1 shared expert) for \(20{,}000\) steps (\(5.2\text{B}\) FineWeb-Edu tokens at \(T = 4096\)) under unmodified AdamW (\(\epsilon = 10^{-8}\)).
+      </p>
+
+      <p>
+        We compare standard pretraining (<strong>Base</strong>) and <strong>Poisson Init</strong> against three representative interventions: residual causal 3-gram convolutions before MoE routing in Blocks 1&ndash;19 (<strong>ShortConv</strong>), a linearly annealed auxiliary LM loss after Block 1 (<strong>LLAL</strong>), and a learnable shared positional input vector in Blocks 0&ndash;19 (<strong>PosChannel</strong>).
+      </p>
+
+      <figure class="viz">
+        <div class="viz-question">Which interventions wake all 31 MoE layers instead of shifting starvation elsewhere?</div>
+        <div class="viz-sub">Click any method row below to inspect its 31-block attention contribution (\(\Delta\mathcal{L} \ge 0.005\) nats) and 5k&ndash;20k validation loss trajectory</div>
+
+        <div class="matrix-rows" id="matrixRows" role="group" aria-label="Per-block active attention across 5 methods"></div>
+        <div class="matrix-axis" aria-hidden="true">
+          <span></span>
+          <div class="matrix-bands">
+            <span>B1&ndash;2</span>
+            <span>B3&ndash;10</span>
+            <span>B11&ndash;19</span>
+            <span>B20&ndash;31</span>
+          </div>
+          <span style="text-align:right;">Active</span>
         </div>
 
-        <!-- Accessible WAI-ARIA Tabbed Paper Tables (Tables 1-4) -->
-        <div class="tabs-bar" role="tablist" aria-label="Experimental Tables">
-          <button type="button" class="tab-btn active" role="tab" id="tab-btn-1" aria-selected="true" aria-controls="tab1" tabindex="0" data-tab="tab1">Table 1: Main 20k-Step Results</button>
-          <button type="button" class="tab-btn" role="tab" id="tab-btn-2" aria-selected="false" aria-controls="tab2" tabindex="-1" data-tab="tab2">Table 2: Structured Priors at 6k Steps</button>
-          <button type="button" class="tab-btn" role="tab" id="tab-btn-3" aria-selected="false" aria-controls="tab3" tabindex="-1" data-tab="tab3">Table 3: 512-Head Specialization</button>
-          <button type="button" class="tab-btn" role="tab" id="tab-btn-4" aria-selected="false" aria-controls="tab4" tabindex="-1" data-tab="tab4">Table 4: AdamW &epsilon; &amp; <em>W</em><sub><em>o</em></sub> Ablations</button>
-        </div>
+        <canvas id="lossCanvas" class="viz-canvas" role="img" aria-label="Validation loss curves from 5k to 20k steps and token savings intercept"></canvas>
+        <p class="viz-caption" id="lossCaption">
+          <strong>Poisson Init</strong> reaches <strong>Base</strong>&rsquo;s 20k validation loss at step <strong>12.3k (39% fewer tokens)</strong> and beats every baseline through 20k (<strong>2.7001 nats</strong>, &minus;0.0862 vs. Base; duplicate-run drift is 0.0014 nats), keeping all <strong>31 / 31</strong> attention layers and <strong>31 / 31</strong> routed-expert layers active within ~1% step-time overhead.
+        </p>
+      </figure>
 
-        <!-- Table 1 -->
-        <div class="tab-pane" role="tabpanel" id="tab1" aria-labelledby="tab-btn-1">
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Method</th>
-                  <th>1k &darr;</th>
-                  <th>5k &darr;</th>
-                  <th>10k &darr;</th>
-                  <th>15k &darr;</th>
-                  <th>20k &darr;</th>
-                  <th>Tokens Saved &uarr;</th>
-                  <th>Active Attn (/31) &uarr;</th>
-                  <th>Attn Stalled (%) &darr;</th>
-                  <th>Active Experts (/31) &uarr;</th>
-                  <th>Experts Stalled (%) &darr;</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Base</td>
-                  <td>4.0916</td><td>3.0820</td><td>2.9070</td><td>2.8336</td><td>2.7863</td>
-                  <td>&mdash;</td><td>14</td><td>25.0</td><td>28</td><td>45.6</td>
-                </tr>
-                <tr>
-                  <td>ShortConv (B1&ndash;19, <em>k</em>=3)</td>
-                  <td>4.1177</td><td>3.0685</td><td>2.8819</td><td>2.8018</td><td>2.7526</td>
-                  <td>17%</td><td>15</td><td>18.7</td><td class="cell-best">31</td><td>3.2</td>
-                </tr>
-                <tr>
-                  <td>LLAL (Block-1 Aux, 4k Anneal)</td>
-                  <td>4.0760</td><td>3.0422</td><td>2.8644</td><td>2.7844</td><td>2.7342</td>
-                  <td>26%</td><td>16</td><td>10.4</td><td>22</td><td class="cell-best">0.1</td>
-                </tr>
-                <tr>
-                  <td>PosChannel (B0&ndash;19)</td>
-                  <td>3.9383</td><td>3.0293</td><td>2.8531</td><td>2.7747</td><td>2.7250</td>
-                  <td>30%</td><td>18</td><td>5.2</td><td class="cell-best">31</td><td>4.3</td>
-                </tr>
-                <tr class="highlight-row">
-                  <td>Poisson Init (Ours)</td>
-                  <td class="cell-best">3.8712</td><td class="cell-best">3.0000</td><td class="cell-best">2.8278</td><td class="cell-best">2.7491</td><td class="cell-best">2.7001</td>
-                  <td class="cell-best">39%</td><td class="cell-best">31</td><td class="cell-best">0.3</td><td class="cell-best">31</td><td>1.1</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Table 2 -->
-        <div class="tab-pane" role="tabpanel" id="tab2" aria-labelledby="tab-btn-2" hidden>
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Structured Prior Variant (&epsilon; = 10<sup>&minus;8</sup>)</th>
-                  <th>Val. Loss 1k &darr;</th>
-                  <th>Val. Loss 6k (4M) &darr;</th>
-                  <th>Active Attn B1&ndash;19 (/19) &uarr;</th>
-                  <th>Active Attn B20&ndash;31 (/12) &uarr;</th>
-                  <th>Experts Stalled (%) &darr;</th>
-                  <th>Key Takeaway</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Base (Bias-Free RoPE)</td>
-                  <td>4.0916</td><td>3.0179</td><td>2</td><td>11</td><td>21.2</td>
-                  <td class="wrap-cell" style="text-align:left;">Shallow B1&ndash;19 stay dormant</td>
-                </tr>
-                <tr>
-                  <td>Local (Shallow, B0&ndash;19 only)</td>
-                  <td>3.8893</td><td>2.9498</td><td class="cell-best">19</td><td>1</td><td class="cell-best">0.3</td>
-                  <td class="wrap-cell" style="text-align:left;">Wakes B1&ndash;19 but starves uninitialized deep B20&ndash;31 (1/12)</td>
-                </tr>
-                <tr>
-                  <td>Local (All 32 blocks, &Delta;&in;{1..4}, <em>W</em><sub><em>o</em>,0:4</sub>=0)</td>
-                  <td>3.9008</td><td>2.9415</td><td>18</td><td class="cell-best">12</td><td>0.4</td>
-                  <td class="wrap-cell" style="text-align:left;">Hand-picked integer offsets + tuned <em>a</em><sup>2</sup>=12</td>
-                </tr>
-                <tr>
-                  <td>Frequency Ladder (Hard cutoffs, <em>W</em><sub><em>o</em></sub>=0)</td>
-                  <td class="cell-best">3.8474</td><td>2.9417</td><td>17</td><td class="cell-best">12</td><td>1.2</td>
-                  <td class="wrap-cell" style="text-align:left;">Zeroed <em>W</em><sub><em>o</em></sub> weakens B3&ndash;10 attention (0.24 nats)</td>
-                </tr>
-                <tr>
-                  <td>Cauchy Init (Shifted &Delta;=&tau;<sub><em>h</em></sub>, &gamma;<sub><em>h</em></sub><span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em></sub>)</td>
-                  <td>3.8723</td><td class="cell-best">2.9382</td><td class="cell-best">19</td><td>11</td><td>0.4</td>
-                  <td class="wrap-cell" style="text-align:left;">Matches 6k loss (gap 0.0012 &lt; 0.0041 drift), but <em>h</em>=0 TV = 0.38</td>
-                </tr>
-                <tr class="highlight-row">
-                  <td>Poisson Init (Aligned &Delta;=0, &gamma;<sub><em>h</em></sub><span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em></sub>)</td>
-                  <td>3.8712</td><td>2.9394</td><td class="cell-best">19</td><td>11</td><td>0.5</td>
-                  <td class="wrap-cell" style="text-align:left;">Zero free hyperparameters, low discretization error (<em>h</em>=0 TV = 0.10)</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Table 3 -->
-        <div class="tab-pane" role="tabpanel" id="tab3" aria-labelledby="tab-btn-3" hidden>
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Method</th>
-                  <th>Step</th>
-                  <th>Mean Normalized Entropy <em>H</em> &darr;</th>
-                  <th>Focused Heads (<em>H</em> &lt; 0.6) &uarr;</th>
-                  <th>Uniform Heads (<em>H</em> &gt; 0.9) &darr;</th>
-                  <th>Within-Block Scale Spearman <em>r</em> &uarr;</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>Base</td><td>20k</td><td>0.59</td><td>220 / 512</td><td class="cell-best">0</td><td>&minus;0.02</td></tr>
-                <tr><td>ShortConv</td><td>20k</td><td>0.61</td><td>227 / 512</td><td>1</td><td>&minus;0.03</td></tr>
-                <tr><td>LLAL</td><td>20k</td><td>0.57</td><td>289 / 512</td><td>30</td><td>+0.01</td></tr>
-                <tr><td>PosChannel</td><td>20k</td><td>0.54</td><td>292 / 512</td><td class="cell-best">0</td><td>+0.02</td></tr>
-                <tr><td>Poisson Init (Early Warmup)</td><td>0.5k</td><td>0.67</td><td>192 / 512</td><td>144</td><td>+0.99</td></tr>
-                <tr><td>Poisson Init (Mid-Training)</td><td>6k</td><td>0.53</td><td>322 / 512</td><td>0</td><td>+0.84</td></tr>
-                <tr class="highlight-row">
-                  <td>Poisson Init (Final)</td><td>20k</td>
-                  <td class="cell-best">0.49</td><td class="cell-best">375 / 512</td><td class="cell-best">0</td><td class="cell-best">+0.71</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Table 4 -->
-        <div class="tab-pane" role="tabpanel" id="tab4" aria-labelledby="tab-btn-4" hidden>
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>20k-Step Ablation Variant</th>
-                  <th>Routed-Expert AdamW &epsilon;</th>
-                  <th>Output Projection <em>W</em><sub><em>o</em></sub></th>
-                  <th>20k Val. Loss &darr;</th>
-                  <th>Active Attn (/31) &uarr;</th>
-                  <th>Block-1 Expert Stalled (%) &darr;</th>
-                  <th>Joint B1&ndash;6 Expert &Delta;&#8466; &uarr;</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Base</td>
-                  <td>10<sup>&minus;8</sup> (standard)</td>
-                  <td>Standard <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em></sub></td>
-                  <td>2.7863</td><td>14 / 31</td><td>89.2%</td><td>+0.34 nats</td>
-                </tr>
-                <tr class="highlight-row">
-                  <td>Poisson Init (Default)</td>
-                  <td>10<sup>&minus;8</sup> (standard)</td>
-                  <td>Variance-matched &gamma;<sub><em>h</em></sub><span style="text-decoration:overline;"><em>W</em></span><sub><em>o,h</em></sub></td>
-                  <td class="cell-best">2.7001</td><td class="cell-best">31 / 31</td><td>22.4%</td><td>+0.79 nats</td>
-                </tr>
-                <tr>
-                  <td>&nbsp;&nbsp;+ 25&times;-Lower Scaled Expert &epsilon;</td>
-                  <td>3.91 &times; 10<sup>&minus;10</sup></td>
-                  <td>Variance-matched &gamma;<sub><em>h</em></sub><span style="text-decoration:overline;"><em>W</em></span><sub><em>o,h</em></sub></td>
-                  <td class="cell-best">2.6995</td><td class="cell-best">31 / 31</td><td class="cell-best">14.9%</td><td class="cell-best">+0.85 nats</td>
-                </tr>
-                <tr>
-                  <td>&nbsp;&nbsp;+ 25&times;-Lower Scaled Expert &epsilon;, Zeroed <em>W</em><sub><em>o</em></sub></td>
-                  <td>3.91 &times; 10<sup>&minus;10</sup></td>
-                  <td>Zeroed (<em>W</em><sub><em>o</em></sub> = 0)</td>
-                  <td>2.7077</td><td>26 / 31</td><td>40.8%</td><td>+0.74 nats</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="table-note">Note: Duplicate-Base 20k validation loss drift is 0.0014 nats; default Poisson Init (2.7001) and + Scaled expert &epsilon; (2.6995) differ by only 0.0006 nats (well within rerun noise), whereas zeroing <em>W</em><sub><em>o</em></sub> = 0 degrades loss by 0.0082 nats and drops active attention from 31/31 to 26/31.</p>
-        </div>
-
-        <!-- High-DPI Paper Figures 5, 4, 6 & 11 -->
-        <div class="figure-panel">
-          <div class="figure-img-wrap" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Enlarge Figure 5: Per-block attention removal heatmap at step 20k" data-lightbox="assets/figures/fig_attn_heatmap.png" data-caption="Figure 5: Per-block attention contribution (solo attention removal validation loss rise Delta L) at step 20k across MoE Blocks 1-31. Only Poisson Init activates all 31 blocks.">
-            <img src="assets/figures/fig_attn_heatmap.png" width="2200" height="611" loading="lazy" decoding="async" alt="Figure 5: Per-block attention removal heatmap at step 20k showing 31/31 active layers under Poisson Init">
-          </div>
-          <div class="figure-caption">
-            <strong>Figure 5 (Per-Block Attention Contribution at Step 20k).</strong> Validation loss rise \(\Delta\mathcal{L}\) when removing each block&rsquo;s attention individually. Baselines either leave shallow blocks B1&ndash;19 dormant (Base \(14/31\), ShortConv \(15/31\)), crowd Blocks 1&ndash;2 while starving Blocks 3&ndash;10 (LLAL \(16/31\)), or wake middle blocks at the expense of both ends (PosChannel \(18/31\)). <strong>Poisson Init</strong> activates all \(31/31\) blocks.
-          </div>
-        </div>
-
-        <div class="figure-panel">
-          <div class="figure-img-wrap" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Enlarge Figure 4: 20k-step training dynamics and layerwise MoE breakdown" data-lightbox="assets/figures/fig_main_loss.png" data-caption="Figure 4: Eight-panel 20k-step training dynamics (top) and step-20k layerwise MoE breakdown (bottom) across Base, ShortConv, LLAL, PosChannel, and Poisson Init.">
-            <img src="assets/figures/fig_main_loss.png" width="2200" height="968" loading="lazy" decoding="async" alt="Figure 4: 20k-step 5B sparse MoE training dynamics and layerwise routing, stalling, norm, and expert utility breakdown">
-          </div>
-          <div class="figure-caption">
-            <strong>Figure 4 (Training Dynamics &amp; 31-Block MoE Recovery).</strong> Top: validation loss, active attention blocks, shallow B1&ndash;6 joint expert removal \(\Delta\mathcal{L}\), and Block-1 stalling over 20k steps. Bottom: step-20k layerwise routing overlap, parameter stalling, expert weight norms, and solo routed-expert contribution \(\Delta\mathcal{L}\) (note how LLAL concentrates expert utility on Block 1 at 0.38 nats while collapsing B2&ndash;10 to \(22/31\) active layers, whereas Poisson Init sustains all \(31/31\)).
-          </div>
-        </div>
-
-        <div class="two-col-figures">
-          <div class="figure-panel" style="margin-top:0;">
-            <div class="figure-img-wrap" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Enlarge Figure 6: Attention head lookback scale distribution at step 20k" data-lightbox="assets/figures/fig_head_lookback.png" data-caption="Figure 6: Distribution of attention-head empirical median lookback scales at step 20k across shallow-to-middle Blocks 0-19 (left) and all Blocks 0-31 (right).">
-              <img src="assets/figures/fig_head_lookback.png" width="1600" height="866" loading="lazy" decoding="async" alt="Figure 6: Distribution of attention-head lookback scales at step 20k">
-            </div>
-            <div class="figure-caption">
-              <strong>Figure 6 (Lookback Scale Coverage).</strong> Shallow-to-middle Blocks 0&ndash;19 retain balanced multi-scale coverage at step 20k (16% local, 25% short, 33% medium, 27% broad under Poisson Init, vs. 94% above 256 tokens in Base).
-            </div>
-          </div>
-          <div class="figure-panel" style="margin-top:0;">
-            <div class="figure-img-wrap" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Enlarge Appendix Figure 11: 512-head empirical median lookback map" data-lightbox="assets/figures/fig_app_head_map_512.png" data-caption="Appendix Figure 11: Empirical median lookback distance across all 512 attention heads (32 blocks x 16 heads) at step 20,000. Poisson Init sustains ordered local-to-broad specialization (r = +0.71) while adapting into 375 content-selective heads.">
-              <img src="assets/figures/fig_app_head_map_512.png" width="2000" height="613" loading="lazy" decoding="async" alt="512-head empirical median lookback map at step 20k across all five methods">
-            </div>
-            <div class="figure-caption">
-              <strong>Figure 11 (512-Head Adaptation Map).</strong> Near-uniform heads drop from 144 (step 500) to 0 (step 6k), reaching <strong>375 focused content-selective heads</strong> at step 20k while preserving head-index scale ordering (\(r = +0.71\)).
-            </div>
-          </div>
-        </div>
+      <div class="glance-wrap" tabindex="0" role="region" aria-label="5B sparse MoE step-20k benchmark summary table">
+        <table class="glance">
+          <thead>
+            <tr>
+              <th scope="col">Method</th>
+              <th scope="col">1k &darr;</th>
+              <th scope="col">5k &darr;</th>
+              <th scope="col">10k &darr;</th>
+              <th scope="col">15k &darr;</th>
+              <th scope="col">20k &darr;</th>
+              <th scope="col">Tokens saved &uarr;</th>
+              <th scope="col">Active attn &uarr;</th>
+              <th scope="col">Attn stalled &darr;</th>
+              <th scope="col">Active experts &uarr;</th>
+              <th scope="col">Experts stalled &darr;</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Base</td>
+              <td>4.0916</td><td>3.0820</td><td>2.9070</td><td>2.8336</td><td>2.7863</td>
+              <td>&mdash;</td><td>14 / 31</td><td>25.0%</td><td>28 / 31</td><td>45.6%</td>
+            </tr>
+            <tr>
+              <td>ShortConv</td>
+              <td>4.1177</td><td>3.0685</td><td>2.8819</td><td>2.8018</td><td>2.7526</td>
+              <td>17%</td><td>15 / 31</td><td>18.7%</td><td class="best">31 / 31</td><td>3.2%</td>
+            </tr>
+            <tr>
+              <td>LLAL</td>
+              <td>4.0760</td><td>3.0422</td><td>2.8644</td><td>2.7844</td><td>2.7342</td>
+              <td>26%</td><td>16 / 31</td><td>10.4%</td><td>22 / 31</td><td class="best">0.1%</td>
+            </tr>
+            <tr>
+              <td>PosChannel</td>
+              <td>3.9383</td><td>3.0293</td><td>2.8531</td><td>2.7747</td><td>2.7250</td>
+              <td>30%</td><td>18 / 31</td><td>5.2%</td><td class="best">31 / 31</td><td>4.3%</td>
+            </tr>
+            <tr class="ours">
+              <td>Poisson Init</td>
+              <td class="best">3.8712</td><td class="best">3.0000</td><td class="best">2.8278</td><td class="best">2.7491</td><td class="best">2.7001</td>
+              <td class="best">39%</td><td class="best">31 / 31</td><td class="best">0.3%</td><td class="best">31 / 31</td><td>1.1%</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-    </section>
 
-    <!-- ====================================================================
-         SECTION 5: 15-LINE PYTORCH DROP-IN QUICKSTART
-         ==================================================================== -->
-    <section id="quickstart" class="section">
-      <div class="container">
-        <div class="section-kicker">Drop-In PyTorch Integration</div>
-        <h2 class="section-title">Add Poisson Init to Any Rotary Transformer in 15 Lines</h2>
-        <p class="section-lead">
-          Use either the MIT-licensed <code>poisson_init</code> package (native FSDP2 / 2D <code>DTensor</code> &amp; Megatron-LM TP support) or the zero-dependency 18-line pure-PyTorch snippet below. Keep your existing fused / varlen RoPE and FlashAttention kernels completely unchanged.
-        </p>
+      <p>
+        <span class="sn"><strong>Scope &amp; open directions:</strong> In audited <strong>Marin-Snowball-67B-A2B</strong> checkpoints, sphere-constrained Hyperball updates hold expert norms uniform yet shift \(4\text{--}24\times\) norm inflation onto shallow routers.</span>
+        Our controlled pretraining study evaluates a \(4.89\text{B}\) decoupled-MLA sparse MoE over \(20{,}000\) steps (\(5.2\text{B}\) tokens) under AdamW; although the step-zero construction applies algebraically to MHA and GQA, empirical validation at longer token horizons and under non-AdamW optimizers such as Muon or Hyperball remains open future work.
+      </p>
 
-        <div class="code-card">
-          <div class="code-card-header">
-            <div class="code-tabs" role="tablist" aria-label="PyTorch integration snippets">
-              <button type="button" class="code-tab active" role="tab" id="ctab-core" aria-selected="true" aria-controls="code-core" tabindex="0" data-code="core">15-Line Core API</button>
-              <button type="button" class="code-tab" role="tab" id="ctab-pure" aria-selected="false" aria-controls="code-pure" tabindex="-1" data-code="pure">0-Dep Pure PyTorch</button>
-              <button type="button" class="code-tab" role="tab" id="ctab-mla" aria-selected="false" aria-controls="code-mla" tabindex="-1" data-code="mla">Decoupled MLA</button>
-              <button type="button" class="code-tab" role="tab" id="ctab-mha" aria-selected="false" aria-controls="code-mha" tabindex="-1" data-code="mha">Full-RoPE MHA</button>
-              <button type="button" class="code-tab" role="tab" id="ctab-gqa" aria-selected="false" aria-controls="code-gqa" tabindex="-1" data-code="gqa">Head-First GQA</button>
-              <button type="button" class="code-tab" role="tab" id="ctab-repro" aria-selected="false" aria-controls="code-repro" tabindex="-1" data-code="repro">Reproduce Table 1</button>
-            </div>
-            <button type="button" class="copy-btn" id="copyCodeBtn">Copy Code</button>
+      <!-- ==================================================================
+           5. 15-LINE DROP-IN PYTORCH IMPLEMENTATION
+           ================================================================== -->
+      <h2 id="sec-code">5. 15-line PyTorch drop-in</h2>
+
+      <p>
+        <span class="sn"><strong>Zero serving bloat:</strong> \(\gamma_h\) is absorbed into \(W_o\) once at step 0 (0 runtime ops), keys are cached post-RoPE with 0 KV-cache growth, and <code>max_seq_len</code> only sets the step-0 harmonic reference \(N_{\mathrm{u}}\)&mdash;preserving arbitrary long-context extension and packed <code>position_ids</code>.</span>
+        Both modifications sit outside RoPE and <code>scaled_dot_product_attention</code> / FlashAttention, so existing fused or variable-length rotary kernels stay untouched across MHA, GQA, and decoupled MLA (with native FSDP2 <code>DTensor</code> and Megatron-LM tensor-parallel slicing in <a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener"><code>poisson_init</code></a>):
+      </p>
+
+      <div class="code-window">
+        <div class="code-bar">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="win-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="code-bar-title">Drop-in integration &middot; pip install git+https://github.com/jiangLLM/Poisson-Init.git</span>
           </div>
-
-<pre class="code-pane" role="tabpanel" id="code-core" aria-labelledby="ctab-core"><code data-lang="python"># pip install git+https://github.com/jiangLLM/Poisson-Init.git
-from poisson_init import apply_poisson_init
+          <button type="button" class="copy-btn" data-copy="codeCore">Copy</button>
+        </div>
+<pre><code id="codeCore" data-lang="python">from poisson_init import apply_poisson_init
 
 # 1. Apply to EVERY attention block (0..L-1) AFTER final standard weight init of wo.weight:
-#    Pass full dot-product head_dim = d_nope + d_rope; rescales wo.weight in-place by gamma_h.
 attn.q_pos_bias, attn.k_pos_bias, _ = apply_poisson_init(
     attn.wo.weight,
     n_heads=16,
-    rope_dim=32,      # rotary subspace d_rope = 2 * P (pass rope_layout="interleaved" if needed)
-    head_dim=96,      # full query-key dot-product dim d_qk (equals rope_dim for full RoPE)
+    rope_dim=32,      # rotary subspace d_rope = 2 * P (or rope_layout="interleaved")
+    head_dim=96,      # full dot-product dim d_qk = d_nope + d_rope
     max_seq_len=4096,
     rope_theta=10000.0,
 )
-# Exclude 2D q_pos_bias [H, d_rope] &amp; 1D k_pos_bias [d_rope] from weight decay at 1x LR:
-#   is_no_decay = p.ndim &lt; 2 or "pos_bias" in name or getattr(p, "_no_weight_decay", False)
 
-# 2. Inside forward(), inject in FP32 right before YOUR EXISTING fused/varlen RoPE kernel:
+# 2. Exclude 2D q_pos_bias [H, d_rope] &amp; 1D k_pos_bias [d_rope] from weight decay at 1x LR:
+#    is_no_decay = p.ndim &lt; 2 or "pos_bias" in name or getattr(p, "_no_weight_decay", False)
+
+# 3. In forward(), inject in FP32 immediately before your existing fused/varlen RoPE:
+#    (For head-first [B, H, T, D] layouts, broadcast attn.q_pos_bias[:, None, :].float())
 q_rope = your_existing_rope(q_rope.float() + attn.q_pos_bias.float(), cos, sin).to(compute_dtype)
 k_rope = your_existing_rope(k_rope.float() + attn.k_pos_bias.float(), cos, sin).to(compute_dtype)</code></pre>
+      </div>
 
-<pre class="code-pane" role="tabpanel" id="code-pure" aria-labelledby="ctab-pure" hidden><code data-lang="python">import math, torch, torch.nn as nn
+      <details class="src">
+        <summary><span class="src-label">Zero-dependency pure PyTorch source (20 lines, <code>torch</code> only)</span></summary>
+        <div class="code-window">
+          <div class="code-bar">
+            <span class="code-bar-title">poisson_init_split_half_ &middot; standalone Algorithm 1</span>
+            <button type="button" class="copy-btn" data-copy="codePure">Copy</button>
+          </div>
+<pre><code id="codePure" data-lang="python">import math, torch, torch.nn as nn
 
 @torch.no_grad()
 def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk: int, T: int = 4096, theta_base: float = 10000.0):
@@ -933,7 +424,7 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
     theta = theta_base ** (-torch.arange(P, dtype=torch.float64) / P)
     tau = theta_base ** (torch.arange(H, dtype=torch.float64) / H)
     q_cos = amp * torch.exp(-tau[:, None] * theta[None, :])
-    q_bias = torch.cat([q_cos, torch.zeros_like(q_cos)], dim=-1)          # [H, d_rope] split-half
+    q_bias = torch.cat([q_cos, torch.zeros_like(q_cos)], dim=-1)
     k_bias = torch.cat([torch.full((P,), amp, dtype=torch.float64), torch.zeros(P, dtype=torch.float64)])
     scores = 2.0 * ln_rho * (torch.exp(-tau[:, None] * theta[None, :]) @ torch.cos(torch.outer(theta, torch.arange(mid + 1, dtype=torch.float64))))
     n_h = 1.0 / scores.softmax(dim=-1).pow(2).sum(dim=-1)
@@ -943,163 +434,29 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
     qp, kp = nn.Parameter(q_bias.to(wo_weight.device, torch.float32)), nn.Parameter(k_bias.to(wo_weight.device, torch.float32))
     qp._no_weight_decay = kp._no_weight_decay = True
     return qp, kp</code></pre>
-
-<pre class="code-pane" role="tabpanel" id="code-mla" aria-labelledby="ctab-mla" hidden><code data-lang="python">from poisson_init import PoissonRotaryBias, apply_rope
-
-# Decoupled MLA: H=16 heads, d_nope=64, d_rope=32 -&gt; full head_dim = 96
-# Adds only (16 + 1) * 32 = 544 trainable scalars per block!
-self.poisson_bias = PoissonRotaryBias(n_heads=16, rope_dim=32, head_dim=96)
-
-# Call AFTER self.wo.weight receives its final standard Gaussian initialization:
-self.poisson_bias.rescale_wo_(self.wo.weight, max_seq_len=4096, v_head_dim=96)
-
-# Inside MLA forward(): q_rope is 4D [B, T, H, 32] and shared k_rope is 3D [B, T, 32]
-q_rope, k_rope = self.poisson_bias(q_rope, k_rope)
-q_rope = apply_rope(q_rope, cos[:T], sin[:T]).to(q_nope.dtype)
-k_rope = apply_rope(k_rope, cos[:T], sin[:T]).to(q_nope.dtype)  # 3D [B, T, 32] supported directly</code></pre>
-
-<pre class="code-pane" role="tabpanel" id="code-mha" aria-labelledby="ctab-mha" hidden><code data-lang="python">import torch.nn as nn
-import torch.nn.functional as F
-from poisson_init import PoissonRotaryBias, apply_rope
-
-class RotaryMHA(nn.Module):
-    def __init__(self, d_model: int = 768, n_heads: int = 16, head_dim: int = 64, max_seq_len: int = 4096):
-        super().__init__()
-        self.n_heads, self.head_dim, self.max_seq_len = n_heads, head_dim, max_seq_len
-        self.wq = nn.Linear(d_model, n_heads * head_dim, bias=False)
-        self.wk = nn.Linear(d_model, n_heads * head_dim, bias=False)
-        self.wv = nn.Linear(d_model, n_heads * head_dim, bias=False)
-        self.wo = nn.Linear(n_heads * head_dim, d_model, bias=False)
-        self.poisson_bias = PoissonRotaryBias(n_heads=n_heads, rope_dim=head_dim, head_dim=head_dim)
-
-    def init_weights(self, out_std: float = 0.0025):
-        nn.init.normal_(self.wo.weight, mean=0.0, std=out_std)
-        self.poisson_bias.reset_parameters()
-        self.poisson_bias.rescale_wo_(self.wo.weight, max_seq_len=self.max_seq_len)
-
-    def forward(self, x, cos, sin):
-        b, t, _ = x.shape
-        q = self.wq(x).view(b, t, self.n_heads, self.head_dim)
-        k = self.wk(x).view(b, t, self.n_heads, self.head_dim)
-        v = self.wv(x).view(b, t, self.n_heads, self.head_dim)
-        q, k = self.poisson_bias(q, k)
-        q = apply_rope(q, cos[:t], sin[:t]).to(v.dtype)
-        k = apply_rope(k, cos[:t], sin[:t]).to(v.dtype)
-        y = F.scaled_dot_product_attention(
-            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=True
-        ).transpose(1, 2)
-        return self.wo(y.reshape(b, t, self.n_heads * self.head_dim))</code></pre>
-
-<pre class="code-pane" role="tabpanel" id="code-gqa" aria-labelledby="ctab-gqa" hidden><code data-lang="python">from poisson_init import PoissonRotaryBias
-
-# For head-first GQA tensors (q: [B, H, T, D], k: [B, G, T, D] as in Llama / Qwen / Mistral):
-# Shared k_pos_bias [D] broadcasts automatically across all G key-value heads.
-self.poisson_bias = PoissonRotaryBias(
-    n_heads=num_attention_heads,
-    rope_dim=head_dim,
-    head_dim=head_dim,
-    rope_theta=rope_theta,
-    head_first=True,
-)
-
-# After final standard initialization of o_proj.weight:
-self.poisson_bias.rescale_wo_(self.o_proj.weight, max_seq_len=max_position_embeddings)
-
-# Inside Attention.forward(), right before your existing apply_rotary_pos_emb(..., position_ids):
-q_fp32, k_fp32 = self.poisson_bias(query_states, key_states)
-query_states, key_states = apply_rotary_pos_emb(q_fp32, k_fp32, cos, sin, position_ids)
-query_states, key_states = query_states.to(value_states.dtype), key_states.to(value_states.dtype)</code></pre>
-
-<pre class="code-pane" role="tabpanel" id="code-repro" aria-labelledby="ctab-repro" hidden><code data-lang="bash">git clone https://github.com/jiangLLM/Poisson-Init.git
-cd Poisson-Init
-python -m pip install -e '.[data,dev]'
-
-# 1. Verify closed-form Poisson discretization TV error &amp; W_o gamma_h variance calibration:
-python -m poisson_init.math_check
-
-# 2. Run unit tests &amp; offline CPU/GPU smoke test across all 5 Table 1 methods (&lt;1 min):
-python -m pytest -q
-bash scripts/smoke_test.sh
-
-# 3. Reproduce full 20k-step 5B Sparse MoE Table 1 runs on 8xH100 (FSDP2 BF16):
-DATA_DIR=/path/to/fineweb_edu bash scripts/prepare_fineweb.sh
-DATA_DIR=/path/to/fineweb_edu bash scripts/run_table1.sh poisson   # or base | shortconv | llal | poschannel</code></pre>
         </div>
+      </details>
 
-        <div class="rules-grid">
-          <div class="rule-box">
-            <h4>1. Rescale \(W_o\) <em>After</em> Final Weight Init</h4>
-            <p>Frameworks often re-initialize linear layers in <code>post_init()</code> or <code>init_weights()</code>. Call <code>apply_poisson_init</code> or <code>rescale_wo_</code> after <code>wo.weight</code> receives its final Gaussian draw, across <strong>all</strong> blocks <code>0..L-1</code>.</p>
-          </div>
-          <div class="rule-box">
-            <h4>2. Zero Weight Decay on 2D <code>q_pos_bias</code></h4>
-            <p>Because <code>q_pos_bias</code> has 2D shape <code>[H, d_rope]</code>, a naive <code>p.ndim &lt; 2</code> filter will decay it. Filter via <code>p.ndim &lt; 2 or "pos_bias" in name or getattr(p, "_no_weight_decay", False)</code> and train both biases at <code>1x</code> LR.</p>
-          </div>
-          <div class="rule-box">
-            <h4>3. Keep Biases in FP32</h4>
-            <p>Pure BF16 parameters without FP32 master weights can underflow small updates around \(a \approx 3.359\). Keep <code>q_pos_bias</code> and <code>k_pos_bias</code> in <code>torch.float32</code> (default) and cast back after RoPE.</p>
-          </div>
-        </div>
+      <div class="callout">
+        <span class="callout-title">Recommendation &middot; Three integration invariants</span>
+        Call <code>apply_poisson_init</code> <strong>after</strong> <code>wo.weight</code> receives its final standard Gaussian draw (e.g. after <code>post_init()</code>) across <strong>every</strong> block <code>0..L-1</code>; exclude 2D <code>q_pos_bias</code> from weight decay at <code>1x</code> learning rate; and keep both biases in <code>float32</code> so small updates around \(a \approx 3.36\) never underflow BF16 ULP.
       </div>
-    </section>
+    </article>
+    </main>
+  </div>
 
-    <!-- ====================================================================
-         SECTION 6: PRACTITIONER & SKEPTIC FAQ
-         ==================================================================== -->
-    <section id="faq" class="section">
-      <div class="container">
-        <div class="section-kicker">Practitioner FAQ &amp; Scope</div>
-        <h2 class="section-title">Common Questions from Pretraining Engineers</h2>
-        <p class="section-lead">
-          Direct technical answers on architecture scope, inference cost, long-context scaling, and alternative optimizers.
-        </p>
-
-        <div class="faq-grid">
-          <div class="faq-card">
-            <h3>Does Poisson Init apply to Dense models, MHA, and GQA&mdash;or only MLA MoEs?</h3>
-            <p>
-              <strong>Algebraically &amp; in code:</strong> because \(e^{-\tau_h\theta_f}\) enters solely on \(b^{\mathrm{q}}_h\), a single shared \(b^{\mathrm{k}}\) broadcasts identically across MHA, GQA, MLA, and partial RoPE. <strong>Empirically (Paper &sect;4 &amp; &sect;6):</strong> our pretraining runs evaluate a 4.89B MLA sparse MoE under AdamW. Fine-grained MoEs suffer acute early stalling because top-\(k\) (\(8/512\)) routing dilutes routed-expert gradient RMS by \(s_r / \sqrt{kE} \approx 0.039\times\) below \(\epsilon = 10^{-8}\), whereas dense/shared FFNs stay \(\le 0.017\%\) stalled.
-            </p>
-          </div>
-          <div class="faq-card">
-            <h3>What is the inference-time latency and KV-cache overhead?</h3>
-            <p>
-              <strong>Zero KV-cache growth and ~0% serving latency.</strong> The \(\gamma_h\) rescaling is permanently absorbed into \(W_o\) at step 0 (0 runtime ops), keys are cached post-RoPE as usual, and adding a tiny 544-float vector per block before RoPE is trivially fusable into existing rotary kernels. (Note: pre-rotation biases remain separate FP32 vectors with zero weight decay rather than being folded into bias-free \(W_q, W_k\) matrices.)
-            </p>
-          </div>
-          <div class="faq-card">
-            <h3>Does <code>max_seq_len=4096</code> limit long-context extension (32k&ndash;128k) or packed sequences?</h3>
-            <p>
-              <strong>No.</strong> <code>max_seq_len</code> is used <em>only once at step 0</em> to compute the uniform harmonic variance reference \(N_{\mathrm{u}}\) for \(\gamma_h\) (evaluating at \(1025\) vs. \(4096\) shifts \(\gamma_h\) by \(\le 0.031\); Appendix D.1). The biases depend solely on \((\theta_f, \tau_h)\), preserve RoPE&rsquo;s exact relative-distance equivariance \(R(-\theta_f\Delta)\) under arbitrary packed <code>position_ids</code>, and remain learnable (\(375/512\) content-focused heads by 20k).
-            </p>
-          </div>
-          <div class="faq-card">
-            <h3>Why not just lower AdamW \(\epsilon\), use Hyperball/Muon, or make Blocks 0&ndash;2 dense?</h3>
-            <p>
-              <strong>Table 4</strong> tests \(25\times\)-lower expert \(\epsilon\) (\(3.91 \times 10^{-10}\)): validation loss is unchanged within rerun drift (\(2.6995\) vs. \(2.7001\)), confirming \(\epsilon\)-stalling is a symptom of missing upstream context. Sphere-projected <strong>Hyperball</strong> (Marin-Snowball-67B-A2B) fixes expert norms but shifts \(4\text{--}24\times\) norm inflation onto shallow routers; <strong>Muon</strong> interaction remains open future work (&sect;6). Leading dense blocks protect only those blocks&mdash;in Base, inactive attention spans <strong>Blocks 1&ndash;19</strong>.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ====================================================================
-         SECTION 7: CITATION & BIBTEX
-         ==================================================================== -->
-    <section id="citation" class="section">
-      <div class="container">
-        <div class="section-kicker">Citation</div>
-        <h2 class="section-title">Paper &amp; BibTeX</h2>
-        <p class="section-lead">
-          If you find Poisson Init or our mechanistic diagnosis of early-layer sparse MoE starvation useful in your pretraining research, please cite:
-        </p>
-
-        <div class="code-card bibtex-box">
-          <div class="code-card-header">
-            <span style="font-family:var(--font-mono);font-size:0.8rem;color:#94a3b8;font-weight:600;">CITATION.bib &middot; arXiv:2612.12933</span>
-            <button type="button" class="copy-btn" id="copyBibBtn">Copy BibTeX</button>
-          </div>
-<pre class="code-pane" id="bibtexText"><code>@misc{wu2026poissoninit,
+  <!-- ======================================================================
+       DISTILL-STYLE ACADEMIC FOOTER (Citation & Acknowledgements)
+       ====================================================================== -->
+  <footer class="article-footer" id="sec-citation">
+    <div class="footer-grid">
+      <div class="footer-label">Citation</div>
+      <div class="footer-body">
+        <p>For attribution in academic contexts, please cite our preprint:</p>
+        <div class="cite-box">Jiang Wu, Yutong Song, Hongbo Wang, Guanghe Cao, and Jeff Lei Liang (2026).
+"Poisson-Kernel Attention Initialization for Sparse MoE Pretraining." arXiv:2612.12933.</div>
+        <p>BibTeX citation</p>
+        <div class="cite-box" id="bibBox"><button type="button" class="cite-copy" data-copy="bibCode">Copy</button><span id="bibCode">@misc{wu2026poissoninit,
   title         = {Poisson-Kernel Attention Initialization for Sparse {MoE} Pretraining},
   author        = {Jiang Wu and Yutong Song and Hongbo Wang and Guanghe Cao and Jeff Lei Liang},
   year          = {2026},
@@ -1108,40 +465,33 @@ DATA_DIR=/path/to/fineweb_edu bash scripts/run_table1.sh poisson   # or base | s
   primaryClass  = {cs.LG},
   doi           = {10.48550/arXiv.2612.12933},
   url           = {https://arxiv.org/abs/2612.12933}
-}</code></pre>
-        </div>
+}</span></div>
       </div>
-    </section>
-  </main>
 
-  <!-- Footer -->
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div>
-        <strong>Poisson-Kernel Attention Initialization for Sparse MoE Pretraining</strong> &middot;
-        Code released under the <a href="https://github.com/jiangLLM/Poisson-Init/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>.
-      </div>
-      <div style="display:flex;gap:16px;flex-wrap:wrap;">
-        <a href="https://arxiv.org/abs/2612.12933" target="_blank" rel="noopener">arXiv:2612.12933</a>
-        <a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener">GitHub Repository</a>
-        <a href="https://github.com/jiangLLM/Poisson-Init/blob/main/docs/quickstart.md" target="_blank" rel="noopener">Quickstart Docs</a>
-        <a href="https://github.com/jiangLLM/Poisson-Init/blob/main/docs/reproducing_table1.md" target="_blank" rel="noopener">Reproduce Table 1</a>
+      <div class="footer-label">Acknowledgement</div>
+      <div class="footer-body">
+        <p>
+          We thank UC Irvine, Google DeepMind, and Oracle for their support. Full reproduction configs for all five Table 1 methods and ablations are MIT-licensed at <a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener">github.com/jiangLLM/Poisson-Init</a>.
+        </p>
+        <div class="footer-logos">
+          <a href="https://uci.edu/" target="_blank" rel="noopener" title="University of California, Irvine">
+            <img class="logo-uci logo-light-only" src="assets/logos/uci.png" width="266" height="45" loading="lazy" decoding="async" alt="UC Irvine">
+            <img class="logo-uci logo-dark-only" src="assets/logos/uci-light.png" width="266" height="45" loading="lazy" decoding="async" alt="UC Irvine">
+          </a>
+          <a href="https://deepmind.google/" target="_blank" rel="noopener" title="Google DeepMind">
+            <img class="logo-gdm logo-light-only" src="assets/logos/google-deepmind-color.png" width="1937" height="264" loading="lazy" decoding="async" alt="Google DeepMind">
+            <img class="logo-gdm logo-dark-only" src="assets/logos/google-deepmind-wordmark-light.svg" width="144" height="20" loading="lazy" decoding="async" alt="Google DeepMind">
+          </a>
+          <a href="https://www.oracle.com/" target="_blank" rel="noopener" title="Oracle">
+            <img class="logo-oracle" src="assets/logos/oracle.svg" width="136" height="18" loading="lazy" decoding="async" alt="Oracle">
+          </a>
+        </div>
       </div>
     </div>
   </footer>
 
-  <!-- Accessible Lightbox Modal for Enlarging Paper Figures -->
-  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged figure preview" hidden>
-    <div class="lightbox-content">
-      <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Close enlarged figure">&times;</button>
-      <img id="lightboxImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="">
-      <div class="lightbox-caption" id="lightboxCaption"></div>
-    </div>
-  </div>
-
-  <!-- First-party interactive engine loads FIRST (never blocked by external CDN!) -->
+  <!-- First-party interactive script loads first -->
   <script defer src="app.js"></script>
-  <!-- KaTeX math rendering with automatic unpkg fallback -->
   <script>
     window.__runKatex = function () {
       if (window.katex && window.renderMathInElement) {
