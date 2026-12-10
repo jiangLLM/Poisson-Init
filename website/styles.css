@@ -199,13 +199,22 @@ input[type="range"]:focus-visible {
 }
 
 .meta-inner {
-  max-width: 980px;
+  max-width: 770px;
   margin: 0 auto;
-  display: grid;
-  grid-template-columns: 1.45fr 1.15fr 1fr;
-  gap: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px 32px;
   font-size: 13.5px;
   line-height: 1.45;
+}
+
+.meta-note {
+  color: var(--muted-color);
+  font-weight: 400;
+  font-size: 12.5px;
+  margin-left: 4px;
 }
 
 .meta-label {
@@ -1103,7 +1112,7 @@ details.src .code-window {
   }
 
   .meta-inner {
-    grid-template-columns: 1fr;
+    flex-direction: column;
     gap: 12px;
   }
 

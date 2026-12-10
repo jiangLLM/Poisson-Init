@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Poisson-Kernel Attention Initialization for Sparse MoE Pretraining</title>
-  <meta name="description" content="Why shallow routed experts silently stop learning under bias-free RoPE—and how a closed-form step-zero Poisson attention prior wakes all 31 MoE layers in 39% fewer tokens.">
+  <meta name="description" content="Why shallow routed experts silently starve under bias-free rotary attention, and how step-zero multi-scale Poisson windows keep all 31 MoE layers active in 39% fewer tokens.">
 
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -25,7 +25,7 @@
   <meta property="og:image:alt" content="Poisson-Kernel Attention Initialization multi-scale lookback windows and 5B sparse MoE pretraining results">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
-  <meta name="twitter:description" content="Why shallow MoE experts silently starve under RoPE—and a 15-line closed-form step-zero fix (39% fewer tokens, 31/31 active layers).">
+  <meta name="twitter:description" content="Tracing shallow MoE expert starvation to bias-free rotary attention, and waking all 31 MoE layers from step zero in 39% fewer tokens.">
   <meta name="twitter:image" content="https://jiangwu.io/Poisson-Init/assets/og-image.png">
   <meta name="twitter:image:alt" content="Poisson-Kernel Attention Initialization multi-scale lookback windows and 5B sparse MoE pretraining results">
 
@@ -49,10 +49,10 @@
     "url": "https://jiangwu.io/Poisson-Init/",
     "author": [
       {"@type": "Person", "name": "Jiang Wu"},
-      {"@type": "Person", "name": "Yutong Song", "affiliation": {"@type": "Organization", "name": "University of California, Irvine"}},
-      {"@type": "Person", "name": "Hongbo Wang", "affiliation": {"@type": "Organization", "name": "Google DeepMind"}},
-      {"@type": "Person", "name": "Guanghe Cao", "affiliation": {"@type": "Organization", "name": "Google DeepMind"}},
-      {"@type": "Person", "name": "Jeff Lei Liang", "affiliation": {"@type": "Organization", "name": "Oracle"}}
+      {"@type": "Person", "name": "Yutong Song"},
+      {"@type": "Person", "name": "Hongbo Wang"},
+      {"@type": "Person", "name": "Guanghe Cao"},
+      {"@type": "Person", "name": "Jeff Lei Liang"}
     ],
     "datePublished": "2026-12",
     "identifier": "arXiv:2612.12933",
@@ -95,7 +95,7 @@
   <header class="hero">
     <h1 class="hero-title">Poisson-Kernel Attention Initialization for Sparse MoE Pretraining</h1>
     <p class="hero-desc">
-      Why shallow routed experts silently stop learning under bias-free RoPE&mdash;and how a closed-form step-zero attention prior wakes every layer in 39% fewer tokens
+      Why shallow MoE experts starve under bias-free rotary attention, and how step-zero Poisson windows keep every layer learning
     </p>
 
     <div class="hero-viz">
@@ -119,12 +119,9 @@
       <div>
         <div class="meta-label">Authors</div>
         <div class="meta-val">
-          Jiang Wu<sup>*,1</sup>, Yutong Song<sup>*,2</sup>, Hongbo Wang<sup>3</sup>, Guanghe Cao<sup>3</sup>, Jeff Lei Liang<sup>4</sup>
+          Jiang Wu<sup>*</sup>, Yutong Song<sup>*</sup>, Hongbo Wang, Guanghe Cao, Jeff Lei Liang
+          <span class="meta-note">(<sup>*</sup>Equal contribution)</span>
         </div>
-      </div>
-      <div>
-        <div class="meta-label">Affiliations</div>
-        <div class="meta-val"><sup>1</sup>Independent &middot; <sup>2</sup>UC Irvine &middot; <sup>3</sup>Google DeepMind &middot; <sup>4</sup>Oracle &middot; <sup>*</sup>Equal contribution</div>
       </div>
       <div>
         <div class="meta-label">Paper &amp; Code</div>
@@ -144,11 +141,11 @@
     <nav class="toc-rail" aria-label="Table of Contents">
       <div class="toc-heading">Table of Contents</div>
       <ul class="toc-list" id="tocList">
-        <li><a href="#sec-pathology" class="active" aria-current="location">1. Silent shallow starvation</a></li>
-        <li><a href="#sec-saddle">2. RoPE&rsquo;s (0, 0) saddle</a></li>
+        <li><a href="#sec-pathology" class="active" aria-current="location">1. Shallow expert starvation</a></li>
+        <li><a href="#sec-saddle">2. Why shallow attention stays flat</a></li>
         <li><a href="#sec-method">3. Poisson-kernel init</a></li>
         <li><a href="#sec-results">4. 5B MoE pretraining</a></li>
-        <li><a href="#sec-code">5. 15-line PyTorch drop-in</a></li>
+        <li><a href="#sec-code">5. PyTorch integration</a></li>
         <li><a href="#sec-citation">Citation</a></li>
       </ul>
     </nav>
@@ -158,20 +155,20 @@
       <!-- ==================================================================
            1. SILENT SHALLOW STARVATION
            ================================================================== -->
-      <h2 id="sec-pathology">1. Silent shallow starvation</h2>
+      <h2 id="sec-pathology">1. Shallow expert starvation</h2>
 
       <p>
-        <span class="sn"><strong>In released open-weight MoEs:</strong> <strong>MiMo-V2.5-Pro</strong> (70L, 384 experts) carries 1.8&ndash;4.5&times; smaller FP8 gate scales in Layers 1&ndash;15 with Layer-1 near-rank-1 collapse (58.7% top-SV energy, 0.43 inter-expert \(|\cos|\)). <strong>Qwen3.5-35B-A3B-Base</strong> shows a milder ~2&times; L0&ndash;L1 norm dip.</span>
-        In fine-grained sparse Mixture-of-Experts (MoE) pretraining&mdash;such as selecting 8 of 512 routed experts per token under AdamW&mdash;increasing expert sparsity exposes a silent early-layer pathology. Router load stays balanced and validation loss decreases smoothly, yet <strong>routed experts in shallow layers stop updating early in training and shrink in weight norm</strong>.
+        <span class="sn"><strong>In open-weight MoE checkpoints:</strong> This degradation persists in released models. In <strong>MiMo-V2.5-Pro</strong> (70 layers, 384 experts), Layers 1&ndash;15 carry 1.8&ndash;4.5&times; smaller gate scales than deeper layers, with severe low-rank collapse in Layer 1. <strong>Qwen3.5-35B-A3B</strong> shows a milder ~2&times; norm dip in its earliest MoE layers.</span>
+        In fine-grained sparse Mixture-of-Experts (MoE) pretraining, increasing expert sparsity under AdamW exposes a silent early-layer pathology. Even when router load stays balanced and validation loss decreases smoothly, <strong>routed experts in shallow layers stop updating early in training and steadily shrink in weight norm</strong>.
       </p>
 
       <p>
-        AdamW explains how the shrinkage happens once gradients fade: sparse top-\(k\) routing dilutes individual routed-expert gradient moments by \(s_r / \sqrt{kE} \approx 0.039\times\) relative to always-active shared parameters. When a coordinate&rsquo;s second moment \(\sqrt{\hat{v}}\) drops below \(\epsilon = 10^{-8}\), adaptive updates stall and decoupled weight decay erodes the weights. Lowering expert \(\epsilon\) by \(25\times\), however, restores norms without restoring validation loss (Table 4 in the paper: \(2.6995\) vs. \(2.7001\) nats)&mdash;showing that norm shrinkage is a symptom of missing upstream signal rather than the root cause.
+        AdamW explains how this shrinkage happens once gradients fade. Because sparse top-\(k\) routing updates only a small subset of experts per token, individual routed-expert gradient moments are diluted relative to always-active shared parameters. When a parameter&rsquo;s second moment \(\sqrt{\hat{v}}\) drops below \(\epsilon = 10^{-8}\), adaptive updates stall and decoupled weight decay erodes the weights. Yet simply lowering routed-expert \(\epsilon\) restores weight norms without improving validation loss, indicating that norm shrinkage is a symptom of missing upstream signal rather than the root cause.
       </p>
 
       <figure class="viz">
         <div class="viz-question">How does shallow expert starvation manifest across all 31 MoE blocks?</div>
-        <div class="viz-sub">Step-20k layerwise diagnostics on the 5B sparse MoE (Blocks 1&ndash;31; hover or drag across blocks to inspect exact values)</div>
+        <div class="viz-sub">Step-20k layerwise diagnostics on the 5B sparse MoE (Blocks 1&ndash;31, hover or drag across blocks to inspect exact values)</div>
         <div class="viz-legend" id="starveLegend">
           <span class="viz-legend-item"><span class="viz-swatch" style="background:var(--watch-color);"></span>Standard RoPE (Base)</span>
           <span class="viz-legend-item"><span class="viz-swatch" style="background:var(--primary-color);"></span>Poisson Init</span>
@@ -179,7 +176,7 @@
         </div>
         <canvas id="starveCanvas" class="viz-canvas" role="img" aria-label="Three-panel step-20k layerwise comparison of routing overlap, stalled parameters, and expert weight norms across 31 MoE blocks"></canvas>
         <p class="viz-caption" id="starveCaption">
-          Under <strong>standard RoPE (Base)</strong>, shallow blocks B1&ndash;19 lock into static token-identity routing (<strong>87.9%</strong> top-8 overlap across B1&ndash;17), pushing <strong>89.2%</strong> of Block-1 expert parameters below AdamW&rsquo;s \(\epsilon\) floor and shrinking weight norms. <strong>Poisson Init</strong> restores context-dependent routing (<strong>42.1%</strong>), cuts mean expert stalling from <strong>45.6% to 1.1%</strong>, and sustains 2&ndash;3&times; norm growth across depth.
+          Under <strong>Base</strong> (standard RoPE), shallow blocks B1&ndash;19 settle into static token-identity routing (<strong>87.9%</strong> top-8 overlap across B1&ndash;17), leaving <strong>89.2%</strong> of Block-1 expert parameters stalled below \(\epsilon\) and shrinking weight norms. <strong>Poisson Init</strong> restores context-dependent routing (<strong>42.1%</strong> overlap), cuts mean expert stalling from <strong>45.6% to 1.1%</strong>, and sustains steady norm growth across depth.
         </p>
         <div class="viz-controls" role="group" aria-label="Compare baseline overlay against Base and Poisson Init">
           <span style="font-size:12.5px;font-weight:600;color:var(--muted-color);">Compare against Base &amp; Poisson Init:</span>
@@ -193,24 +190,24 @@
       <!-- ==================================================================
            2. UPSTREAM ROOT CAUSE: ROPE'S (0, 0) POSITIONAL SADDLE
            ================================================================== -->
-      <h2 id="sec-saddle">2. Upstream root cause: RoPE&rsquo;s (0, 0) saddle</h2>
+      <h2 id="sec-saddle">2. Why shallow attention stays flat</h2>
 
       <p>
-        <span class="sn">&ldquo;Only those items which I notice shape my mind&mdash;without selective interest, experience is an utter chaos.&rdquo; &mdash; William James, <em>The Principles of Psychology</em></span>
-        Because MoE experts act token-wise, they depend on upstream attention to mix surrounding tokens. Under standard bias-free rotary position embeddings (RoPE), independent zero-mean query and key projections give every past position the same expected dot product, so at position \(t\) every head begins as a flat \(1/t\) uniform average over the causal prefix.
+        <span class="sn">&ldquo;Only those items which I notice shape my mind &ndash; without selective interest, experience is an utter chaos.&rdquo; &ndash; William James, <em>The Principles of Psychology</em></span>
+        Because MoE experts operate token by token, they rely on upstream attention to supply surrounding context. Under standard bias-free rotary position embeddings (RoPE), independent zero-mean query and key projections give every past position the same expected score, so at position \(t\) every head starts out as a flat \(1/t\) average over past tokens.
       </p>
 
       <p>
-        Acquiring a content-independent preference for nearby tokens requires a token-shared component in queries and keys (\(\bar{q}_l = W_{q,l}\bar{x}_l\), \(\bar{k}_l = W_{k,l}\bar{x}_l\)) that RoPE&rsquo;s relative rotation turns into a distance-dependent score. Because this purely positional term pairs \(\bar{q}_l\) and \(\bar{k}_l\) <strong>bilinearly</strong>, its gradient vanishes at \((\bar{q}_l, \bar{k}_l) = (0, 0)\). Near this origin, positional alignment escapes uniformity at rate \(r_l \propto \chi_l g_l \frac{\ln T}{T}\), where \(\chi_l\) measures shared-input coupling and \(g_l\) is local-context utility.
+        Moving away from this uniform average toward nearby tokens requires a token-shared component in queries and keys (\(\bar{q}_l = W_{q,l}\bar{x}_l\) and \(\bar{k}_l = W_{k,l}\bar{x}_l\)), which RoPE&rsquo;s relative rotation turns into a distance-dependent score. Because this purely positional score pairs \(\bar{q}_l\) and \(\bar{k}_l\) <strong>bilinearly</strong>, its gradient vanishes at \((\bar{q}_l, \bar{k}_l) = (0, 0)\). Near this saddle point, positional alignment grows at rate \(r_l \propto \chi_l g_l \frac{\ln T}{T}\), scaling with both shared-input coupling \(\chi_l\) and the block&rsquo;s local-context utility \(g_l\).
       </p>
 
       <p>
-        Early in training, deeper blocks carry a much higher shared-input energy fraction (\(13\text{--}23\%\) in Blocks 19&ndash;31 vs. \(0.2\text{--}10\%\) in Blocks 0&ndash;18 at step 500) and escape uniformity first. Once deep blocks resolve local context, <strong>cross-layer competition</strong> removes learning pressure \(g_l\) on shallow attention before its heads ever escape uniformity&mdash;leaving shallow routers with context-free single-token embeddings.
+        Early in training, deeper layers accumulate stronger token-shared residual features and therefore escape this saddle point first. Once deeper layers capture local context, <strong>cross-layer competition</strong> reduces the learning signal \(g_l\) on earlier attention layers before their heads escape uniformity. Shallow attention thus remains flat and keeps passing context-free single-token representations to shallow routed experts.
       </p>
 
       <div class="callout watch">
-        <span class="callout-title">Watch &middot; Why partial workarounds shift starvation rather than curing it</span>
-        Two conditions follow directly from this mechanism. First, attention must start <em>away</em> from \((0, 0)\) at step zero (zero-initialized learnable biases sit on the same stationary point). Second, initialization must cover <strong>every layer</strong>: initializing only shallow blocks (such as Blocks 0&ndash;19 in <strong>PosChannel</strong> or <em>Local (Shallow)</em>) wakes the initialized prefix at the expense of starving uninitialized deep blocks.
+        <span class="callout-title">Watch &middot; Why partial fixes shift starvation elsewhere</span>
+        This mechanism sets two requirements for a remedy. First, attention must start <em>away</em> from \((0, 0)\) at step zero, since zero-initialized learnable biases enter the same bilinear product and sit on the same saddle point. Second, initialization must cover <strong>every layer</strong>, because initializing only shallow blocks (as in <strong>PosChannel</strong> or <em>Local (Shallow)</em>) wakes the initialized prefix while leaving uninitialized deep blocks unused.
       </div>
 
       <!-- ==================================================================
@@ -219,8 +216,8 @@
       <h2 id="sec-method">3. Poisson-kernel initialization</h2>
 
       <p>
-        <span class="sn"><strong>Negligible footprint:</strong> Because \(e^{-\tau_h\theta_f}\) sits only on the query side, a single key bias \(b^{\mathrm{k}} \in \mathbb{R}^{d_{\mathrm{rope}}}\) broadcasts across all heads in MHA, GQA, and decoupled MLA&mdash;adding \((H + 1)d_{\mathrm{rope}} = 544\) scalars per block (\(17{,}408\) total on a 4.89B model) outside FlashAttention.</span>
-        <strong>Poisson Init</strong> breaks this positional saddle at step zero without changing RoPE, the softmax attention kernel, or the training loss. On each rotary plane \(f \in \{0, \dots, P-1\}\) with frequency \(\theta_f = \rho^{-f}\) (\(\rho = \theta_{\mathrm{base}}^{1/P}\)), we add a shared key bias and an exponentially damped per-head query bias <em>before</em> applying the position rotation \(R(t\theta_f)\):
+        <span class="sn"><strong>Parameter footprint:</strong> Placing the damping \(e^{-\tau_h\theta_f}\) on the query side lets one key bias \(b^{\mathrm{k}} \in \mathbb{R}^{d_{\mathrm{rope}}}\) serve all heads across MHA, GQA, and decoupled MLA. This adds \((H + 1)d_{\mathrm{rope}} = 544\) scalars per block (\(17{,}408\) in total on our 5B model) outside FlashAttention.</span>
+        <strong>Poisson Init</strong> meets both requirements at step zero without altering RoPE, the attention kernel, or the training objective. On each rotary plane \(f \in \{0, \dots, P-1\}\) with frequency \(\theta_f = \rho^{-f}\) (\(\rho = \theta_{\mathrm{base}}^{1/P}\)), we add a shared key bias and an exponentially damped per-head query bias <em>before</em> applying the position rotation \(R(t\theta_f)\):
       </p>
 
       <div class="eq-block">
@@ -233,19 +230,19 @@
       </div>
 
       <p>
-        Rotating queries at \(t\) and keys at \(t - \Delta\) cancels absolute position to relative angle \(-\theta_f\Delta\), giving positional logit \(s_h(\Delta) = 2\ln\rho \sum_{f=0}^{P-1} e^{-\tau_h\theta_f}\cos(\theta_f\Delta)\). Because the log-frequencies \(\ln\theta_f = -f\ln\rho\) are uniformly spaced, the softmax logit difference \(s_h(\Delta) - s_h(0)\) is a log-frequency Riemann sum of <strong>Frullani&rsquo;s integral</strong>, \(2\int_0^\infty e^{-\tau_h\theta}\frac{\cos(\theta\Delta)-1}{\theta}\,\mathrm{d}\theta = -\ln(1 + \Delta^2/\tau_h^2)\), yielding causal <strong>half-plane Poisson windows</strong> \(\kappa_h(\Delta) \propto \tau_h / (\tau_h^2 + \Delta^2)\).
+        When a query at position \(t\) attends to a key at \(t - \Delta\), their rotations cancel to the relative angle \(-\theta_f\Delta\), producing the positional logit \(s_h(\Delta) = 2\ln\rho \sum_{f=0}^{P-1} e^{-\tau_h\theta_f}\cos(\theta_f\Delta)\). Because the log-frequencies \(\ln\theta_f = -f\ln\rho\) are evenly spaced, the softmax logit difference \(s_h(\Delta) - s_h(0)\) forms a Riemann sum of <strong>Frullani&rsquo;s integral</strong>, \(2\int_0^\infty e^{-\tau_h\theta}\frac{\cos(\theta\Delta)-1}{\theta}\,\mathrm{d}\theta = -\ln(1 + \Delta^2/\tau_h^2)\). Exponentiating inside softmax shapes each head into a causal <strong>half-plane Poisson window</strong> \(\kappa_h(\Delta) \propto \tau_h / (\tau_h^2 + \Delta^2)\), with scales \(\tau_h\) spanning sharp local focus to broad global context.
       </p>
 
       <p>
-        Why is the factor \(\alpha = 2\) in \(a^2 = \alpha\sqrt{d_{\mathrm{qk}}}\ln\rho\) fixed rather than tuned? General \(\alpha &gt; 0\) induces \((\tau_h^2 + \Delta^2)^{-\alpha/2}\): for \(\alpha \le 1\), the normalizer diverges with context length \(T\); for \(1 &lt; \alpha &lt; 2\), more than half of the mass leaks beyond \(\tau_h\); and for \(\alpha &gt; 2\), the window contracts inside \(\tau_h\). <strong>Only \(\alpha = 2\) splits half-plane mass evenly at \(\tau_h\)</strong>, calibrating \(\tau_h\) directly as head \(h\)&rsquo;s median lookback distance with zero free hyperparameters.
+        The factor \(\alpha = 2\) in \(a^2 = \alpha\sqrt{d_{\mathrm{qk}}}\ln\rho\) is fixed analytically rather than tuned. A general \(\alpha &gt; 0\) induces the power-law family \((\tau_h^2 + \Delta^2)^{-\alpha/2}\). For \(\alpha \le 1\), the normalizer diverges with sequence length \(T\) and local focus vanishes in long contexts. For \(1 &lt; \alpha &lt; 2\), more than half of the probability mass leaks past \(\tau_h\), whereas for \(\alpha &gt; 2\) the window contracts inside \(\tau_h\). <strong>Only \(\alpha = 2\) splits half-plane mass evenly at \(\tau_h\)</strong>, calibrating \(\tau_h\) directly as the median lookback distance of head \(h\) with no free hyperparameters.
       </p>
 
       <p>
-        Finally, sharp local windows average over far fewer tokens (\(N_0 \approx 3.96\) effective tokens at mid-context \(t_{\mathrm{mid}} = \lfloor T/2 \rfloor + 1\), vs. sequence-averaged uniform harmonic mean \(N_{\mathrm{u}} = T / \sum_{t=1}^T t^{-1} \approx 460.5\) at \(T = 4096\)), which would inflate step-zero residual write variance by <strong>\(116\times\)</strong>. Rather than zeroing \(W_o = 0\) (which mutes step-zero context delivery and degrades active attention from \(31/31\) to \(26/31\)), we rescale each head&rsquo;s initial output slice \(\bar{W}_{o,h}\) by \(\gamma_h = \min\bigl\{1, \sqrt{N_h / N_{\mathrm{u}}}\bigr\}\).
+        Because sharp local windows pool far fewer tokens than uniform attention (\(N_0 \approx 4.0\) effective tokens at mid-context vs. \(N_{\mathrm{u}} \approx 460.5\) for uniform attention at \(T = 4096\)), leaving the output projection \(W_o\) unscaled would inflate initial residual variance by <strong>\(116\times\)</strong>. Simply zeroing \(W_o\) avoids this spike, but it mutes step-zero context delivery and drops active attention from \(31/31\) to \(26/31\) layers. We therefore rescale each head&rsquo;s initial output slice \(\bar{W}_{o,h}\) by \(\gamma_h = \min\bigl\{1, \sqrt{N_h / N_{\mathrm{u}}}\bigr\}\) to match the initial variance of uniform attention.
       </p>
 
       <figure class="viz">
-        <div class="viz-question">How closely do \(P\) discrete RoPE planes realize the Poisson kernel&mdash;and why is \(\alpha = 2\) critical?</div>
+        <div class="viz-question">How accurately do discrete RoPE planes realize the Poisson kernel, and why does \(\alpha = 2\) matter?</div>
         <div class="viz-sub">Live IEEE float64 evaluation of Algorithm 1 (\(H = 16, \theta_{\mathrm{base}} = 10^4, T = 4096\))</div>
         <div class="viz-legend">
           <span class="viz-legend-item"><span class="viz-swatch" style="background:var(--primary-color);"></span><span>Realized \(P\)-plane RoPE \(p_h(\Delta)\)</span></span>
@@ -286,12 +283,12 @@
       <h2 id="sec-results">4. 5B sparse MoE pretraining</h2>
 
       <p>
-        <span class="sn"><strong>Priors adapt freely:</strong> Initialized heads do not stay frozen positional windows. By step 20k, Poisson Init develops <strong>375 / 512</strong> content-focused heads (\(H &lt; 0.6\)) and <strong>0</strong> uniform heads (vs. 220 focused in Base and 30 uniform in LLAL), while preserving within-block scale ordering (Spearman \(r = +0.71\) vs. \([-0.03, +0.02]\)).</span>
-        We pretrain a DeepSeek-V3-style decoupled MLA + fine-grained aux-loss-free sigmoid MoE at the 5B scale (\(4.89\text{B}\) total / \(0.244\text{B}\) active parameters, \(L = 32\) with dense Block 0 and MoE Blocks 1&ndash;31, \(H = 16\) heads with \(P = 16\) rotary planes, \(k = 8\) of \(E = 512\) routed experts + 1 shared expert) for \(20{,}000\) steps (\(5.2\text{B}\) FineWeb-Edu tokens at \(T = 4096\)) under unmodified AdamW (\(\epsilon = 10^{-8}\)).
+        <span class="sn"><strong>Heads remain free to adapt:</strong> Because windows are prescribed only at initialization, heads specialize to content during training. By step 20k, Poisson Init develops <strong>375 / 512</strong> focused heads (\(H &lt; 0.6\)) and <strong>0</strong> uniform heads (vs. 220 focused in Base and 30 uniform in LLAL), while retaining within-block scale ordering (Spearman \(r = +0.71\)).</span>
+        We evaluate Poisson Init on a \(5\text{B}\)-parameter sparse MoE backbone (\(4.89\text{B}\) total and \(0.24\text{B}\) active parameters) following the DeepSeek-V3 design with bias-free MLA attention and auxiliary-loss-free sigmoid routing. Across \(L = 32\) blocks, Block 0 is dense and Blocks 1&ndash;31 route each token to \(k = 8\) of \(E = 512\) routed experts alongside one shared expert, with \(H = 16\) attention heads and \(P = 16\) rotary planes per block. All models train for \(20{,}000\) steps (\(5.2\text{B}\) FineWeb-Edu tokens at \(T = 4096\)) under unmodified AdamW (\(\epsilon = 10^{-8}\)).
       </p>
 
       <p>
-        We compare standard pretraining (<strong>Base</strong>) and <strong>Poisson Init</strong> against three representative interventions: residual causal 3-gram convolutions before MoE routing in Blocks 1&ndash;19 (<strong>ShortConv</strong>), a linearly annealed auxiliary LM loss after Block 1 (<strong>LLAL</strong>), and a learnable shared positional input vector in Blocks 0&ndash;19 (<strong>PosChannel</strong>).
+        Alongside standard pretraining (<strong>Base</strong>), we compare against three representative interventions: causal 3-gram convolutions before the MoE router in Blocks 1&ndash;19 (<strong>ShortConv</strong>), a linearly annealed auxiliary language-modeling loss after Block 1 (<strong>LLAL</strong>), and a learnable token-shared positional vector in Blocks 0&ndash;19 (<strong>PosChannel</strong>).
       </p>
 
       <figure class="viz">
@@ -312,7 +309,7 @@
 
         <canvas id="lossCanvas" class="viz-canvas" role="img" aria-label="Validation loss curves from 5k to 20k steps and token savings intercept"></canvas>
         <p class="viz-caption" id="lossCaption">
-          <strong>Poisson Init</strong> reaches <strong>Base</strong>&rsquo;s 20k validation loss at step <strong>12.3k (39% fewer tokens)</strong> and beats every baseline through 20k (<strong>2.7001 nats</strong>, &minus;0.0862 vs. Base; duplicate-run drift is 0.0014 nats), keeping all <strong>31 / 31</strong> attention layers and <strong>31 / 31</strong> routed-expert layers active within ~1% step-time overhead.
+          <strong>Poisson Init</strong> reaches <strong>Base</strong>&rsquo;s 20k validation loss at step <strong>12.3k (39% fewer tokens)</strong> and lowers 20k loss to <strong>2.7001 nats</strong> (&minus;0.0862 vs. Base), while keeping all <strong>31 / 31</strong> attention layers and <strong>31 / 31</strong> routed-expert layers active within ~1% step-time overhead.
         </p>
       </figure>
 
@@ -364,18 +361,18 @@
       </div>
 
       <p>
-        <span class="sn"><strong>Scope &amp; open directions:</strong> In audited <strong>Marin-Snowball-67B-A2B</strong> checkpoints, sphere-constrained Hyperball updates hold expert norms uniform yet shift \(4\text{--}24\times\) norm inflation onto shallow routers.</span>
-        Our controlled pretraining study evaluates a \(4.89\text{B}\) decoupled-MLA sparse MoE over \(20{,}000\) steps (\(5.2\text{B}\) tokens) under AdamW; although the step-zero construction applies algebraically to MHA and GQA, empirical validation at longer token horizons and under non-AdamW optimizers such as Muon or Hyperball remains open future work.
+        <span class="sn"><strong>Norm-constrained optimizers:</strong> In audited <strong>Marin-Snowball-67B-A2B</strong> checkpoints trained with Hyperball updates, routed-expert weight norms stay uniform across depth, while shallow router weights exhibit \(4\text{--}24\times\) norm inflation.</span>
+        Our controlled pretraining runs use AdamW on an MLA sparse MoE backbone. Although the initialization itself applies directly to MHA and GQA rotary attention, evaluating its behavior on standard GQA/MHA MoE backbones and under norm-constrained optimizers such as Muon or Hyperball remains important future work.
       </p>
 
       <!-- ==================================================================
-           5. 15-LINE DROP-IN PYTORCH IMPLEMENTATION
+           5. PYTORCH INTEGRATION
            ================================================================== -->
-      <h2 id="sec-code">5. 15-line PyTorch drop-in</h2>
+      <h2 id="sec-code">5. PyTorch integration</h2>
 
       <p>
-        <span class="sn"><strong>Zero serving bloat:</strong> \(\gamma_h\) is absorbed into \(W_o\) once at step 0 (0 runtime ops), keys are cached post-RoPE with 0 KV-cache growth, and <code>max_seq_len</code> only sets the step-0 harmonic reference \(N_{\mathrm{u}}\)&mdash;preserving arbitrary long-context extension and packed <code>position_ids</code>.</span>
-        Both modifications sit outside RoPE and <code>scaled_dot_product_attention</code> / FlashAttention, so existing fused or variable-length rotary kernels stay untouched across MHA, GQA, and decoupled MLA (with native FSDP2 <code>DTensor</code> and Megatron-LM tensor-parallel slicing in <a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener"><code>poisson_init</code></a>):
+        <span class="sn"><strong>Zero inference overhead:</strong> Output rescaling \(\gamma_h\) is folded into \(W_o\) once at step zero, keys are cached after RoPE with no KV-cache growth, and <code>max_seq_len</code> only sets the step-zero reference \(N_{\mathrm{u}}\) without restricting long-context extension or packed <code>position_ids</code>.</span>
+        Because pre-rotation biases and output rescaling both sit outside RoPE and <code>scaled_dot_product_attention</code> / FlashAttention, existing fused or variable-length rotary kernels remain unchanged across MHA, GQA, and decoupled MLA. The open-source <a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener"><code>poisson_init</code></a> package also supports FSDP2 <code>DTensor</code> and Megatron-LM tensor-parallel sharding out of the box:
       </p>
 
       <div class="code-window">
@@ -438,8 +435,8 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
       </details>
 
       <div class="callout">
-        <span class="callout-title">Recommendation &middot; Three integration invariants</span>
-        Call <code>apply_poisson_init</code> <strong>after</strong> <code>wo.weight</code> receives its final standard Gaussian draw (e.g. after <code>post_init()</code>) across <strong>every</strong> block <code>0..L-1</code>; exclude 2D <code>q_pos_bias</code> from weight decay at <code>1x</code> learning rate; and keep both biases in <code>float32</code> so small updates around \(a \approx 3.36\) never underflow BF16 ULP.
+        <span class="callout-title">Recommendation &middot; Practical checklist</span>
+        Apply <code>apply_poisson_init</code> across <strong>every</strong> attention block (<code>0..L-1</code>) <strong>after</strong> <code>wo.weight</code> receives its final standard random initialization (for example after <code>post_init()</code>). Exclude 2D <code>q_pos_bias</code> and 1D <code>k_pos_bias</code> from weight decay at the standard <code>1x</code> learning rate, and keep both biases in <code>float32</code> so small updates around \(a \approx 3.36\) do not underflow BF16 precision.
       </div>
     </article>
     </main>
@@ -468,24 +465,11 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
 }</span></div>
       </div>
 
-      <div class="footer-label">Acknowledgement</div>
+      <div class="footer-label">Code</div>
       <div class="footer-body">
         <p>
-          We thank UC Irvine, Google DeepMind, and Oracle for their support. Full reproduction configs for all five Table 1 methods and ablations are MIT-licensed at <a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener">github.com/jiangLLM/Poisson-Init</a>.
+          Reference PyTorch implementation and reproduction configs for the experiments in the paper are available under the MIT license at <a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener">github.com/jiangLLM/Poisson-Init</a>.
         </p>
-        <div class="footer-logos">
-          <a href="https://uci.edu/" target="_blank" rel="noopener" title="University of California, Irvine">
-            <img class="logo-uci logo-light-only" src="assets/logos/uci.png" width="266" height="45" loading="lazy" decoding="async" alt="UC Irvine">
-            <img class="logo-uci logo-dark-only" src="assets/logos/uci-light.png" width="266" height="45" loading="lazy" decoding="async" alt="UC Irvine">
-          </a>
-          <a href="https://deepmind.google/" target="_blank" rel="noopener" title="Google DeepMind">
-            <img class="logo-gdm logo-light-only" src="assets/logos/google-deepmind-color.png" width="1937" height="264" loading="lazy" decoding="async" alt="Google DeepMind">
-            <img class="logo-gdm logo-dark-only" src="assets/logos/google-deepmind-wordmark-light.svg" width="144" height="20" loading="lazy" decoding="async" alt="Google DeepMind">
-          </a>
-          <a href="https://www.oracle.com/" target="_blank" rel="noopener" title="Oracle">
-            <img class="logo-oracle" src="assets/logos/oracle.svg" width="136" height="18" loading="lazy" decoding="async" alt="Oracle">
-          </a>
-        </div>
       </div>
     </div>
   </footer>
