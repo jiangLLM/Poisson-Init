@@ -84,7 +84,7 @@
       overlap: [76.2,68.0,62.6,62.3,37.4,34.5,37.4,40.8,37.7,33.9,37.2,34.2,32.5,29.2,27.0,33.5,31.2,34.9,32.0,33.8,35.8,35.1,34.6,30.4,30.9,32.0,28.7,32.7,28.5,28.7,31.5],
       stalled: [22.4,4.0,0.9,0.6,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.2,6.0],
       norm: [2.02,2.34,2.55,2.55,2.80,2.82,2.84,2.86,2.87,2.85,2.84,2.86,2.90,2.89,2.91,2.96,2.96,2.97,2.97,2.99,3.01,3.02,3.02,3.02,3.02,3.03,3.02,3.02,3.03,3.02,2.91],
-      story: "<strong>Poisson Init (2.7001 nats, 39% fewer tokens than Base):</strong> Initializing multi-scale Poisson windows with variance-matched output projections across all 32 blocks keeps all <strong>31 / 31</strong> attention layers and <strong>31 / 31</strong> routed-expert layers active within ~1% step-time overhead."
+      story: "<strong>Poisson Init (2.7001 nats, 39% fewer tokens than Base):</strong> Initializing multi-scale Poisson windows with variance-matched output projections across all 32 blocks keeps all 31 attention layers and all 31 routed-expert layers active within ~1% step-time overhead."
     }
   };
 
@@ -480,13 +480,13 @@
 
   const STARVE_CAPTIONS = {
     none:
-      "Under <strong>Base</strong> (standard RoPE), shallow blocks B1&ndash;19 settle into static token-identity routing (<strong>87.9%</strong> top-8 overlap across B1&ndash;17), leaving <strong>89.2%</strong> of Block-1 expert parameters stalled below <em>&epsilon;</em> and shrinking weight norms. <strong>Poisson Init</strong> restores context-dependent routing (<strong>42.1%</strong> overlap), cuts mean expert stalling from <strong>45.6% to 1.1%</strong>, and sustains steady norm growth across depth.",
+      "Under <strong>Base</strong> (standard RoPE), shallow blocks route mostly by token identity (87.9% same-token top-8 overlap across B1&ndash;17), 89.2% of Block-1 expert parameters are stalled below <em>&epsilon;</em>, and shallow expert norms shrink. With <strong>Poisson Init</strong>, overlap drops to 42.1%, mean expert stalling falls from 45.6% to 1.1%, and expert norms keep growing at every depth.",
     shortconv:
-      "<strong>ShortConv</strong> feeds causal 3-gram convolutions directly into the MoE input, which clears routed-expert stalling (<strong>3.2%</strong> mean) and restores expert norms across depth. Because this local pathway bypasses attention, however, shallow attention remains largely unused (<strong>15 / 31</strong> active attention layers in Section 4).",
+      "<strong>ShortConv</strong> feeds causal 3-gram convolutions directly into the MoE input, which clears routed-expert stalling (3.2% mean) and restores expert norms across depth. Because this local pathway bypasses attention, however, shallow attention remains largely unused (15 / 31 active attention layers in Section 4).",
     llal:
-      "<strong>LLAL</strong> supervises Block 1 with a temporary auxiliary loss, clearing parameter stalling (<strong>0.1%</strong>) and restoring flat expert norms across all blocks. Yet those healthy norms hide severe capacity crowding near the supervision point: Block 1 absorbs disproportionate utility while Blocks 2&ndash;10 lose expert contribution, dropping active expert layers from <strong>28 / 31 down to 22 / 31</strong> (Section 4).",
+      "<strong>LLAL</strong> supervises Block 1 with a temporary auxiliary loss, clearing parameter stalling (0.1%) and restoring flat expert norms across all blocks. Yet those healthy norms hide severe capacity crowding near the supervision point: Block 1 absorbs disproportionate utility while Blocks 2&ndash;10 lose expert contribution, dropping active expert layers from 28 / 31 down to 22 / 31 (Section 4).",
     poschannel:
-      "<strong>PosChannel</strong> adds a learnable token-shared input vector in Blocks 0&ndash;19. This wakes middle blocks B3&ndash;19, but leaves Block 1 heavily stalled (<strong>68.8%</strong>) and starves uninitialized deep attention in Blocks 20&ndash;31, capping active attention at <strong>18 / 31</strong> layers (Section 4)."
+      "<strong>PosChannel</strong> adds a learnable token-shared input vector in Blocks 0&ndash;19. This wakes middle blocks B3&ndash;19, but leaves Block 1 heavily stalled (68.8%) and starves uninitialized deep attention in Blocks 20&ndash;31, capping active attention at 18 / 31 layers (Section 4)."
   };
 
   function drawStarve() {
@@ -934,23 +934,23 @@
     const tauStr = cur.tau < 10 ? cur.tau.toFixed(2) : cur.tau.toFixed(0);
     if (alpha <= 1.0) {
       cap.innerHTML =
-        `<strong>Sub-critical &alpha; = ${alpha.toFixed(1)} &le; 1:</strong> The continuous integral diverges with sequence length <em>T</em>, so local focus fades into the prefix tail (empirical median jumps to <strong>${cur.empMed} tokens</strong> vs. target &tau;<sub>${hIdx}</sub> = ${tauStr}).`;
+        `<strong>Sub-critical &alpha; = ${alpha.toFixed(1)} &le; 1:</strong> The continuous integral diverges with sequence length <em>T</em>, so local focus fades into the prefix tail (empirical median jumps to ${cur.empMed} tokens vs. target &tau;<sub>${hIdx}</sub> = ${tauStr}).`;
     } else if (Math.abs(alpha - 2.0) > 0.15) {
       const drift = alpha < 2.0 ? "leaks past" : "contracts inside";
       cap.innerHTML =
-        `<strong>Off-critical &alpha; = ${alpha.toFixed(1)} &ne; 2:</strong> Probability mass ${drift} &tau;<sub>${hIdx}</sub> = ${tauStr} (empirical median shifts to <strong>${cur.empMed} tokens</strong>). Only &alpha; = 2 splits half-plane mass evenly at &tau;<sub><em>h</em></sub>.`;
+        `<strong>Off-critical &alpha; = ${alpha.toFixed(1)} &ne; 2:</strong> Probability mass ${drift} &tau;<sub>${hIdx}</sub> = ${tauStr} (empirical median shifts to ${cur.empMed} tokens). Only &alpha; = 2 splits half-plane mass evenly at &tau;<sub><em>h</em></sub>.`;
     } else if (cauchy) {
       const cmpNote = cauchy.tv > cur.tv + 0.01
-        ? `centering a narrow Cauchy peak at &Delta; = &tau;<sub><em>h</em></sub> suffers finite-RoPE high-frequency truncation (<strong>TV = ${cauchy.tv.toFixed(2)}</strong> vs. <strong>${cur.tv.toFixed(2)}</strong> for aligned Poisson)`
-        : `once &tau;<sub><em>h</em></sub> / &pi; &gg; 1, high-frequency truncation fades and both kernels track their continuous targets closely (<strong>TV = ${cauchy.tv.toFixed(2)}</strong> vs. <strong>${cur.tv.toFixed(2)}</strong> for aligned Poisson)`;
+        ? `centering a narrow Cauchy peak at &Delta; = &tau;<sub><em>h</em></sub> suffers finite-RoPE high-frequency truncation (TV = ${cauchy.tv.toFixed(2)} vs. ${cur.tv.toFixed(2)} for aligned Poisson)`
+        : `once &tau;<sub><em>h</em></sub> / &pi; &gg; 1, high-frequency truncation fades and both kernels track their continuous targets closely (TV = ${cauchy.tv.toFixed(2)} vs. ${cur.tv.toFixed(2)} for aligned Poisson)`;
       cap.innerHTML =
         `<strong>Aligned Poisson vs. shifted Cauchy (h = ${hIdx}, P = ${P}):</strong> On this head, ${cmpNote}, while both initializations reach similar 6k validation loss (2.9394 vs. 2.9382).`;
     } else {
       const varNote = cur.varRaw > 1.02
-        ? `multiplying <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em>,${hIdx}</sub> by <strong>&gamma;<sub>${hIdx}</sub> = ${cur.gamma.toFixed(3)}</strong> neutralizes the <strong>${cur.varRaw.toFixed(1)}&times;</strong> unscaled variance spike to <strong>1.00&times;</strong>.`
-        : `wide pooling (<em>N</em><sub>${hIdx}</sub> = ${cur.nEff.toFixed(0)} &ge; <em>N</em><sub>u</sub>) leaves <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em>,${hIdx}</sub> unscaled (<strong>&gamma;<sub>${hIdx}</sub> = 1.000</strong>).`;
+        ? `multiplying <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em>,${hIdx}</sub> by &gamma;<sub>${hIdx}</sub> = ${cur.gamma.toFixed(3)} neutralizes the ${cur.varRaw.toFixed(1)}&times; unscaled variance spike to 1.00&times;.`
+        : `wide pooling (<em>N</em><sub>${hIdx}</sub> = ${cur.nEff.toFixed(0)} &ge; <em>N</em><sub>u</sub>) leaves <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em>,${hIdx}</sub> unscaled (&gamma;<sub>${hIdx}</sub> = 1.000).`;
       cap.innerHTML =
-        `At <strong>h = ${hIdx} (&tau;<sub>${hIdx}</sub> = ${tauStr}, P = ${P}, &alpha; = 2.0)</strong>, aligned Poisson damping matches its continuous target within <strong>TV = ${cur.tv.toFixed(2)}</strong>, while ${varNote}`;
+        `At h = ${hIdx} (&tau;<sub>${hIdx}</sub> = ${tauStr}, P = ${P}, &alpha; = 2.0), aligned Poisson damping matches its continuous target within TV = ${cur.tv.toFixed(2)}, while ${varNote}`;
     }
   }
 
