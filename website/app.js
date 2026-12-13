@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Poisson Init — Minimalist Interactive Article Engine
+   Poisson Init — interactive figures
    Exact IEEE float64 Algorithm 1 + Verified 5B Sparse MoE Empirical Data
    ========================================================================== */
 
@@ -79,7 +79,7 @@
       expActive: 31,
       interceptStep: 12.3,
       interceptLoss: 2.7863,
-      interceptText: "Reaches Base 20k loss at step 12.3k (−39% tokens)",
+      interceptText: "Poisson matches Base 20k at 12.3k (−39% tokens)",
       attn31: [1,1, 1,1,1,1,1,1,1,1, 1,1,1,1,1,2,1,1,1, 2,1,1,1,1,1,1,1,1,1,1,1],
       overlap: [76.2,68.0,62.6,62.3,37.4,34.5,37.4,40.8,37.7,33.9,37.2,34.2,32.5,29.2,27.0,33.5,31.2,34.9,32.0,33.8,35.8,35.1,34.6,30.4,30.9,32.0,28.7,32.7,28.5,28.7,31.5],
       stalled: [22.4,4.0,0.9,0.6,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.2,6.0],
@@ -90,8 +90,6 @@
 
   // State
   const state = {
-    heroHead: 0,
-    heroTimer: null,
     starveOverlay: "none",
     starveHoverBlock: null,
     kHead: 0,
@@ -109,28 +107,29 @@
   }
 
   function palette() {
-    const dark = isDark();
+    // Resolve the same theme tokens for canvas data, legends and controls.
+    const style = getComputedStyle(document.documentElement);
+    const color = name => style.getPropertyValue("--" + name).trim();
     return {
-      dark,
-      ink: dark ? "#eceff4" : "#16181d",
-      sec: dark ? "#cbd5e1" : "#2e333d",
-      muted: dark ? "#94a3b8" : "#6b7079",
-      grid: dark ? "rgba(255,255,255,0.09)" : "rgba(15,23,42,0.08)",
-      border: dark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.13)",
-      blue: dark ? "#7aa7ff" : "#2457d6",
-      blueFill: dark ? "rgba(122,167,255,0.15)" : "rgba(36,87,214,0.10)",
-      red: dark ? "#f87171" : "#b91c1c",
-      redFill: dark ? "rgba(248,113,113,0.13)" : "rgba(185,28,28,0.08)",
-      teal: dark ? "#2dd4bf" : "#0f766e",
-      tealFill: dark ? "rgba(45,212,191,0.14)" : "rgba(15,118,110,0.10)",
-      amber: dark ? "#fbbf24" : "#b45309",
-      slate: dark ? "#7c8ba1" : "#64748b",
-      deepBand: dark ? "rgba(255,255,255,0.035)" : "rgba(15,23,42,0.032)"
+      ink: color("text-color"),
+      muted: color("muted-color"),
+      grid: color("plot-grid"),
+      accent: color("plot-blue"),
+      baseline: color("plot-base"),
+      reference: color("plot-guide"),
+      bar: color("plot-bar"),
+      overlay: color("overlay-color"),
+      faint: color("plot-muted"),
+      deepBand: color("surface-bg"),
+      paper: color("page-bg"),
+      mainWidth: parseFloat(color("line-main")),
+      baseWidth: parseFloat(color("line-base")),
+      faintWidth: parseFloat(color("line-faint"))
     };
   }
 
   function setupCanvas(canvas) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(240, Math.floor(rect.width));
     const h = Math.max(140, Math.floor(rect.height));
@@ -141,33 +140,52 @@
       canvas.height = th;
     }
     const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(tw / w, 0, 0, th / h, 0, 0);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     ctx.clearRect(0, 0, w, h);
     return { ctx, w, h };
   }
 
   function niceCeil3(raw) {
     const target = Math.max(1e-4, raw * 1.14);
-    const steps = [0.003, 0.006, 0.015, 0.03, 0.06, 0.09, 0.12, 0.15, 0.24, 0.30, 0.45, 0.60, 0.75, 0.90, 1.05];
+    const steps = [0.0003, 0.0006, 0.0009, 0.0012, 0.0018, 0.0024, 0.003, 0.006, 0.015, 0.03, 0.06, 0.09, 0.12, 0.15, 0.24, 0.30, 0.45, 0.60, 0.75, 0.90, 1.05];
     for (const s of steps) {
       if (target <= s) return s;
     }
     return Math.ceil((target * 10) / 3) * 0.3;
   }
 
-  function roundedRect(ctx, x, y, w, h, r) {
-    const rr = Math.min(r, w / 2, h / 2);
+  // Use the same weights for the charts and their HTML legends.
+  function label(ctx, text, x, y, color, align = "left", size = 11.5, weight = 400) {
+    ctx.font = weight + " " + size + "px 'IBM Plex Sans', sans-serif";
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y);
+  }
+
+  function stroke(ctx, points, color, width, dash = []) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
     ctx.beginPath();
-    ctx.moveTo(x + rr, y);
-    ctx.lineTo(x + w - rr, y);
-    ctx.arcTo(x + w, y, x + w, y + rr, rr);
-    ctx.lineTo(x + w, y + h - rr);
-    ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
-    ctx.lineTo(x + rr, y + h);
-    ctx.arcTo(x, y + h, x, y + h - rr, rr);
-    ctx.lineTo(x, y + rr);
-    ctx.arcTo(x, y, x + rr, y, rr);
-    ctx.closePath();
+    ctx.moveTo(...points[0]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function dot(ctx, x, y, radius, color) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function gridRow(ctx, pal, x, y, width, tick) {
+    stroke(ctx, [[x, y], [x + width, y]], pal.grid, 0.75);
+    label(ctx, tick, x - 7, y, pal.muted, "right");
   }
 
   // ==========================================================================
@@ -283,198 +301,301 @@
   }
 
   // ==========================================================================
-  // 1. HERO VISUAL: Standard Bias-Free RoPE vs. Multi-Scale Poisson Init
-  // ==========================================================================
+  // Restrict the full-context kernel to each visible causal prefix. Sharing
+  // the kernel with the heatmap keeps the short and long views comparable.
+  function initOverview(heads) {
+    const host = document.getElementById("boards");
+    const slider = document.getElementById("overviewHead");
+    const uniformButton = document.getElementById("uniform");
+    const poissonButton = document.getElementById("poisson");
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const T = 16;
+    const percentage = p => (100 * p).toFixed(1) + "%";
+    const pointList = points => points.map(point => point.map(n => +n.toFixed(2)).join(",")).join(" ");
+    const polygon = (points, fill) => `<polygon points="${pointList(points)}" fill="${fill}"/>`;
+    const plinth = polygon([[16,144],[180,230.1],[344,144],[344,150],[180,236.1],[16,150]], "#d4dae5") +
+      polygon([[16,144],[180,57.9],[344,144],[180,230.1]], "#fff");
 
-  function drawHero() {
-    const canvas = document.getElementById("heroCanvas");
-    if (!canvas) return;
-    const { ctx, w, h } = setupCanvas(canvas);
-    const isStack = window.matchMedia("(max-width: 680px)").matches || w < 600;
-    const pal = palette();
-
-    const H = 16, P = 16, T = 24; // Shared 24-token prefix so both panels use the exact same 1/T normalization height
-    const heads24 = [];
-    for (let i = 0; i < H; i++) heads24.push(evalKernelHead(i, H, P, T, 2.0, "poisson"));
-    // Full T=4096 stats for exact Algorithm 1 annotation
-    const fullStat = evalKernelHead(state.heroHead, H, P, 4096, 2.0, "poisson");
-    const tauStr = fullStat.tau < 10 ? fullStat.tau.toFixed(1) : fullStat.tau.toFixed(0);
-    document.getElementById("heroHeadVal").innerHTML = `h = ${state.heroHead} (&tau;<sub>${state.heroHead}</sub> = ${tauStr})`;
-
-    const nShow = 12; // tokens x_{t-11} .. x_t (query at right!)
-    const panels = isStack
-      ? [
-          { x: 12, y: 6, pw: w - 24, ph: 184, mode: "base" },
-          { x: 12, y: 202, pw: w - 24, ph: 184, mode: "poisson" }
-        ]
-      : [
-          { x: 14, y: 8, pw: (w - 52) / 2, ph: h - 14, mode: "base" },
-          { x: 38 + (w - 52) / 2, y: 8, pw: (w - 52) / 2, ph: h - 14, mode: "poisson" }
-        ];
-
-    for (const pn of panels) {
-      const plotL = pn.x + 34;
-      const plotR = pn.x + pn.pw - 10;
-      const plotT = pn.y + 42;
-      const plotB = pn.y + pn.ph - 44;
-      const plotW = plotR - plotL;
-      const plotH = plotB - plotT;
-      const yMax = 0.45;
-
-      // Panel title & subtitle
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.font = "700 13.5px 'IBM Plex Sans', sans-serif";
-      ctx.fillStyle = pn.mode === "base" ? pal.sec : pal.blue;
-      ctx.fillText(
-        pn.mode === "base" ? "Standard bias-free RoPE (step 0)" : "Poisson Init (step 0, all 16 heads)",
-        plotL,
-        pn.y + 2
-      );
-      ctx.font = "400 12px 'IBM Plex Sans', sans-serif";
-      ctx.fillStyle = pal.muted;
-      const baseSub = pn.pw < 360
-        ? "All heads flat 1/t · positional grad = 0"
-        : "Every head averages uniformly (1/t) · positional gradient = 0";
-      const poisSub = pn.pw < 360
-        ? `h = ${state.heroHead}: scale τ = ${tauStr} tok · γ = ${fullStat.gamma.toFixed(3)}`
-        : `Head h = ${state.heroHead}: median scale τ = ${tauStr} tok · output scale γ = ${fullStat.gamma.toFixed(3)}`;
-      ctx.fillText(pn.mode === "base" ? baseSub : poisSub, plotL, pn.y + 20);
-
-      // Y baseline & subtle grid
-      ctx.strokeStyle = pal.grid;
-      ctx.lineWidth = 1;
-      for (const yv of [0, 0.2, 0.4]) {
-        const py = plotB - (yv / yMax) * plotH;
-        ctx.beginPath();
-        ctx.moveTo(plotL, py);
-        ctx.lineTo(plotR, py);
-        ctx.stroke();
-        ctx.font = "400 10.5px 'IBM Plex Mono', monospace";
-        ctx.fillStyle = pal.muted;
-        ctx.textAlign = "right";
-        ctx.textBaseline = "middle";
-        ctx.fillText(yv.toFixed(1), plotL - 6, py);
-      }
-
-      const stepX = plotW / (nShow - 1);
-      // Token boxes along bottom: left = t-11 ... right = t (query)
-      for (let k = 0; k < nShow; k++) {
-        const delta = nShow - 1 - k; // delta=0 at right (query x_t)
-        const cx = plotL + k * stepX;
-        const isQuery = delta === 0;
-        const bw = Math.min(28, stepX * 0.78);
-        roundedRect(ctx, cx - bw / 2, plotB + 6, bw, 18, 4);
-        ctx.fillStyle = isQuery ? pal.blueFill : (pal.dark ? "rgba(255,255,255,0.04)" : "#f4f5f8");
-        ctx.fill();
-        ctx.strokeStyle = isQuery ? pal.blue : pal.border;
-        ctx.lineWidth = isQuery ? 1.3 : 1;
-        ctx.stroke();
-
-        if (k === nShow - 1 || k === nShow - 2 || k === nShow - 4 || k === 0) {
-          ctx.font = isQuery ? "600 10px 'IBM Plex Mono', monospace" : "400 9.5px 'IBM Plex Mono', monospace";
-          ctx.fillStyle = isQuery ? pal.blue : pal.muted;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(isQuery ? "q" : `−${delta}`, cx, plotB + 15);
-        }
-      }
-
-      // Subtle axis hint under token strip
-      ctx.font = "400 10px 'IBM Plex Sans', sans-serif";
-      ctx.fillStyle = pal.muted;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      ctx.fillText("Causal prefix offsets (−11 … −1) → current query q", plotL + plotW / 2, plotB + 28);
-
-      if (pn.mode === "base") {
-        // Flat 1/t uniform line across all tokens at shared prefix length T = 24
-        const unifVal = 1.0 / T;
-        const uy = plotB - (unifVal / yMax) * plotH;
-        ctx.save();
-        ctx.strokeStyle = pal.red;
-        ctx.lineWidth = 2.2;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath();
-        ctx.moveTo(plotL, uy);
-        ctx.lineTo(plotR, uy);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        for (let k = 0; k < nShow; k++) {
-          const cx = plotL + k * stepX;
-          ctx.fillStyle = pal.red;
-          ctx.beginPath();
-          ctx.arc(cx, uy, 2.7, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        ctx.fillStyle = pal.red;
-        ctx.font = "600 11.5px 'IBM Plex Sans', sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(
-          pn.pw < 360 ? "All 16 heads flat 1/t (t = 24)" : "All 16 heads identical (flat 1/t, shown at t = 24)",
-          plotL + 4,
-          uy - 7
-        );
-        ctx.restore();
-      } else {
-        // Draw all 16 Poisson heads as smooth background fan
-        for (let hi = H - 1; hi >= 0; hi--) {
-          const hd = heads24[hi];
-          const isSel = hi === state.heroHead;
-          ctx.save();
-          ctx.strokeStyle = isSel ? pal.blue : pal.slate;
-          ctx.globalAlpha = isSel ? 1.0 : 0.25;
-          ctx.lineWidth = isSel ? 2.8 : 1.3;
-          ctx.beginPath();
-          for (let k = 0; k < nShow; k++) {
-            const delta = nShow - 1 - k;
-            const cx = plotL + k * stepX;
-            const py = plotB - (Math.min(yMax, hd.probs[delta]) / yMax) * plotH;
-            if (k === 0) ctx.moveTo(cx, py);
-            else ctx.lineTo(cx, py);
-          }
-          ctx.stroke();
-
-          if (isSel) {
-            // Area fill & token dots for active head
-            ctx.lineTo(plotR, plotB);
-            ctx.lineTo(plotL, plotB);
-            ctx.closePath();
-            ctx.fillStyle = pal.blueFill;
-            ctx.fill();
-
-            for (let k = 0; k < nShow; k++) {
-              const delta = nShow - 1 - k;
-              const cx = plotL + k * stepX;
-              const py = plotB - (Math.min(yMax, hd.probs[delta]) / yMax) * plotH;
-              ctx.fillStyle = pal.blue;
-              ctx.beginPath();
-              ctx.arc(cx, py, 3.3, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-          ctx.restore();
-        }
-
-        // Direct on-chart annotation
-        ctx.font = "600 11.5px 'IBM Plex Sans', sans-serif";
-        ctx.fillStyle = pal.blue;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        const poolTxt = fullStat.nEff < 50 ? fullStat.nEff.toFixed(1) : fullStat.nEff.toFixed(0);
-        ctx.fillText(
-          pn.pw < 360 ? `T=4096 pool: ${poolTxt} tok` : `Mid-context pool (T=4096): ${poolTxt} tokens`,
-          plotL + 6,
-          plotT + 6
-        );
-      }
+    function matrix(probs) {
+      let total = 0;
+      const rows = Array.from({ length: T }, (_, q) => {
+        total += probs[q];
+        return Array.from({ length: q + 1 }, (_, k) => probs[q - k] / total);
+      });
+      const last = rows[T - 1];
+      return { rows, share: percentage(last[T - 1] + last[T - 2]) };
     }
+    const kernels = heads.map(head => matrix(head.probs));
+    const uniform = matrix(new Float64Array(T).fill(1));
+    let usePoisson = true;
+
+    // Retain the SVG nodes while dragging. Only the visible, unmasked faces
+    // of the changing matrix need new coordinates.
+    function makeBoard() {
+      const board = document.createElement("div");
+      board.className = "board";
+      const u = 9.44, v = 4.96;
+      const positions = [];
+      let tiles = "";
+      for (let d = 1 - T; d < T; d++) {
+        for (let q = 0; q < T; q++) {
+          const k = q - d;
+          if (k < 0 || k >= T) continue;
+          const x = 180 + (q + k - T + 1) * 10;
+          const y = 144 + d * 5.25;
+          tiles += `<g data-q="${q}" data-k="${k}" ${k > q ? 'data-weight="Masked"' : 'class="weighted"'}>`;
+          if (k > q) {
+            tiles += polygon([[x-u,y],[x,y-v],[x+u,y],[x,y+v]], "#f0f1f3");
+          } else {
+            positions.push({ q, k, x, y, weight: 0 });
+            tiles += "<polygon/><polygon/><polygon/>";
+          }
+          tiles += "</g>";
+        }
+      }
+      board.innerHTML = `<svg role="img" viewBox="0 0 360 250">
+        <g class="plinth">${plinth}</g><g class="tiles">${tiles}</g>
+      </svg><div class="board-caption"><span></span><span class="head-value"></span></div>`;
+      host.append(board);
+      const svg = board.querySelector("svg");
+      const cells = svg.querySelectorAll(".weighted");
+      positions.forEach((pos, i) => { pos.cell = cells[i]; });
+      const [label, value] = board.querySelector(".board-caption").children;
+      let data, head, selected = null, frame;
+
+      function inspect(cell) {
+        if (cell === selected) return;
+        selected?.classList.remove("inspected");
+        selected = cell;
+        if (cell) {
+          cell.classList.add("inspected");
+          label.textContent = `Token ${Number(cell.dataset.q) + 1} → ${Number(cell.dataset.k) + 1}`;
+          value.textContent = cell.dataset.weight;
+        } else {
+          label.textContent = "Head " + head;
+          value.textContent = data.share;
+        }
+      }
+      board.addEventListener("pointermove", event => {
+        if (event.pointerType === "mouse") inspect(event.target.closest("[data-q]"));
+      });
+      board.addEventListener("pointerdown", event => {
+        const cell = event.target.closest("[data-q]");
+        inspect(event.pointerType === "touch" && cell === selected ? null : cell);
+      });
+      board.addEventListener("pointerleave", event => {
+        if (event.pointerType === "mouse") inspect(null);
+      });
+
+      function paint(pos, p) {
+        const { x, y, cell } = pos;
+        const z = 1.7 + 112 * p;
+        const l = [x-u, y-z], r = [x+u, y-z], f = [x, y+v-z];
+        const s = Math.min(1, Math.sqrt(p) * 1.23);
+        const rgb = [235 - 182*s, 242 - 135*s, 253 - 55*s];
+        const face = (index, points, shade) => {
+          const side = cell.children[index];
+          side.setAttribute("points", pointList(points));
+          side.setAttribute("fill", "rgb(" + rgb.map(c => Math.round(c - shade)).join(",") + ")");
+        };
+        face(0, [l, f, [x, y+v], [x-u, y]], 29);
+        face(1, [f, r, [x+u, y], [x, y+v]], 48);
+        face(2, [l, [x, y-v-z], r, f], 0);
+        pos.weight = p;
+      }
+
+      return function show(h) {
+        const next = usePoisson ? kernels[h] : uniform;
+        if (data === next && head === h) return;
+        const animate = data && data !== next && !reducedMotion.matches;
+        head = h;
+        data = next;
+        inspect(null);
+        label.textContent = "Head " + h;
+        value.textContent = data.share;
+        svg.setAttribute("aria-label", `Head ${h}, causal attention over ${T} tokens. Last two tokens receive ${data.share}.`);
+        cancelAnimationFrame(frame);
+        for (const pos of positions) {
+          pos.from = pos.weight;
+          pos.to = data.rows[pos.q][pos.k];
+          pos.cell.dataset.weight = percentage(pos.to);
+        }
+        // Ease geometry only. A new input starts from the current frame,
+        // and the values always describe the selected integer head.
+        const start = performance.now();
+        function draw() {
+          // Advance on the first frame even when the pointer moves every frame.
+          const elapsed = performance.now() - start;
+          const t = animate ? Math.min(1, (elapsed + 10) / 150) : 1;
+          const remaining = (1 - t) ** 3;
+          for (const pos of positions) {
+            if (pos.weight === pos.to) continue;
+            paint(pos, pos.to + (pos.from - pos.to) * remaining);
+          }
+          if (t < 1) frame = requestAnimationFrame(draw);
+        }
+        if (animate) frame = requestAnimationFrame(draw);
+        else draw();
+      };
+    }
+
+    const left = makeBoard(), middle = makeBoard(), right = makeBoard();
+    const count = document.getElementById("overviewCount");
+    const modeNote = document.getElementById("overviewNote");
+    function updateHead() {
+      const h = slider.valueAsNumber;
+      middle(h);
+      const windowSize = usePoisson ? heads[h].empMed + 1 : heads[h].probs.length / 2;
+      const n = windowSize.toLocaleString("en-US");
+      count.textContent = n;
+      slider.style.setProperty("--progress", h / (heads.length - 1) * 100 + "%");
+      const share = (usePoisson ? kernels[h] : uniform).share;
+      slider.setAttribute("aria-valuetext", `Head ${h}. The last two of 16 tokens receive ${share}. The last ${n} of 4,096 tokens receive at least half the attention.`);
+    }
+    function compare(poisson) {
+      usePoisson = poisson;
+      uniformButton.setAttribute("aria-pressed", String(!poisson));
+      poissonButton.setAttribute("aria-pressed", String(poisson));
+      modeNote.textContent = poisson ? "Drag the slider to change the middle head." : "Uniform attention gives all heads the same pattern.";
+      left(0);
+      right(heads.length - 1);
+      updateHead();
+    }
+    slider.addEventListener("input", updateHead);
+    uniformButton.addEventListener("click", () => compare(false));
+    poissonButton.addEventListener("click", () => compare(true));
+    compare(true);
   }
 
-  // ==========================================================================
+  // Sum attention by distance band over the full 4,096-token context.
+  function initHeadMap(heads) {
+    const table = document.getElementById("headMap");
+    const labels = document.getElementById("headLabels");
+    const summary = document.getElementById("headSummary");
+    const sweep = document.getElementById("sweep");
+    const length = heads[0].probs.length;
+    const bands = Array.from({ length: 13 }, (_, i) => {
+      const start = i === 0 ? 0 : 2 ** (i - 1);
+      const end = 2 ** i;
+      return { start, end, label: end - start === 1 ? String(start) : start + "–" + (end - 1) };
+    });
+    const cells = [];
+    const overview = summary.textContent;
+    let current, timer;
+
+    // The legend and cells share a linear 0–50% scale, including the uniform reference.
+    const light = [[244, 246, 250], [207, 222, 245], [146, 181, 237], [84, 132, 209], [46, 83, 162], [30, 48, 101]];
+    const dark = [[29, 38, 54], [48, 68, 103], [75, 112, 164], [119, 155, 220], [163, 198, 250], [220, 236, 255]];
+    function shade(mass, ramp) {
+      const x = Math.min(mass * 10, 5);
+      const i = Math.min(4, Math.floor(x));
+      const rgb = ramp[i].map((v, j) => Math.round(v + (x - i) * (ramp[i + 1][j] - v)));
+      return "rgb(" + rgb.join(",") + ")";
+    }
+    function paint(element, mass) {
+      element.style.setProperty("--level-light", shade(mass, light));
+      element.style.setProperty("--level-dark", shade(mass, dark));
+    }
+    const legend = document.getElementById("scaleColors");
+    for (let i = 0; i <= 50; i++) {
+      const chip = document.createElement("span");
+      paint(chip, i / 100);
+      legend.append(chip);
+    }
+    for (const head of heads) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = head.h;
+      labels.append(th);
+    }
+
+    function select(cell) {
+      if (current) {
+        current.tabIndex = -1;
+        current.classList.remove("selected");
+      }
+      current = cell;
+      current.tabIndex = 0;
+      current.classList.add("selected");
+      summary.textContent = cell.getAttribute("aria-label");
+    }
+    function stop() {
+      clearInterval(timer);
+      timer = null;
+      sweep.textContent = "Play heads 0–15";
+      sweep.setAttribute("aria-pressed", "false");
+    }
+    function inspect(cell) {
+      stop();
+      select(cell);
+    }
+
+    for (const [row, band] of bands.entries()) {
+      const tr = table.tBodies[0].insertRow();
+      const th = document.createElement("th");
+      th.scope = "row";
+      th.textContent = band.label;
+      tr.append(th);
+      cells[row] = [];
+      for (let col = 0; col <= heads.length; col++) {
+        const head = heads[col];
+        const td = tr.insertCell();
+        if (!head) td.className = "uniform";
+        const mass = head
+          ? head.probs.subarray(band.start, band.end).reduce((sum, v) => sum + v, 0)
+          : (band.end - band.start) / length;
+        const label = head ? "Head " + col : "Uniform attention";
+        const where = row === 0 ? "the current token" : row === 1 ? "the previous token"
+          : "positions " + band.label + " tokens back";
+        const percent = mass < .001 ? "less than 0.1" : (mass * 100).toFixed(1);
+        const count = (head ? head.empMed + 1 : length / 2).toLocaleString("en-US");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.tabIndex = row === 0 && col === 0 ? 0 : -1;
+        paint(btn, mass);
+        btn.setAttribute("aria-label", label + " puts " + percent + "% on " + where +
+          ". Its most recent " + count + " tokens account for at least half the weight.");
+        btn.addEventListener("pointerenter", e => {
+          if (e.pointerType === "mouse" && !timer && !table.contains(document.activeElement)) select(btn);
+        });
+        btn.addEventListener("click", () => inspect(btn));
+        btn.addEventListener("focus", () => inspect(btn));
+        btn.addEventListener("keydown", e => {
+          const key = e.key;
+          const next = { ArrowUp: [row - 1, col], ArrowDown: [row + 1, col],
+            ArrowLeft: [row, col - 1], ArrowRight: [row, col + 1],
+            Home: [row, 0], End: [row, heads.length] }[key];
+          if (!next) return;
+          e.preventDefault();
+          cells[next[0]]?.[next[1]]?.focus();
+        });
+        td.append(btn);
+        cells[row].push(btn);
+        if (row === 0 && col === 0) current = btn;
+      }
+    }
+    table.addEventListener("pointerleave", e => {
+      if (e.pointerType !== "mouse" || timer || table.contains(document.activeElement)) return;
+      current?.classList.remove("selected");
+      summary.textContent = overview;
+    });
+    sweep.addEventListener("click", () => {
+      if (timer) return stop();
+      let col = 0;
+      function step() {
+        // Lookback distances are zero based, so the median window includes the query.
+        const row = bands.findIndex(b => heads[col].empMed < b.end);
+        select(cells[row][col]);
+        if (++col === heads.length) stop();
+      }
+      sweep.textContent = "Pause";
+      sweep.setAttribute("aria-pressed", "true");
+      timer = setInterval(step, 2000);
+      step();
+    });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+  }
+
   // 2. FIGURE 1.1: 3-Panel 31-Block Empirical Starvation Explorer
   // ==========================================================================
 
@@ -489,156 +610,80 @@
       "<strong>PosChannel</strong> adds a learnable token-shared input vector in Blocks 0&ndash;19. This wakes middle blocks B3&ndash;19, but leaves Block 1 heavily stalled (68.8%) and starves uninitialized deep attention in Blocks 20&ndash;31, capping active attention at 18 / 31 layers (Section 4)."
   };
 
+  function depthLayout(w) {
+    const stacked = window.matchMedia("(max-width: 660px)").matches || w < 580;
+    const gap = stacked ? 24 : 18;
+    const col = stacked ? w : (w - 2 * gap) / 3;
+    const left = 37;
+    return { stacked, gap, col, left, plot: col - left - 12 };
+  }
+
   function drawStarve() {
     const canvas = document.getElementById("starveCanvas");
     if (!canvas) return;
     const { ctx, w, h } = setupCanvas(canvas);
-    const isStack = window.matchMedia("(max-width: 660px)").matches || w < 580;
     const pal = palette();
-
     const panels = [
-      { key: "overlap", title: "Same-token top-8 overlap", unit: "%", yMin: 20, yMax: 100, ticks: [20, 60, 100] },
-      { key: "stalled", title: "Stalled expert params (√v̂ < ε)", unit: "%", yMin: 0, yMax: 100, ticks: [0, 50, 100] },
-      { key: "norm", title: "Expert weight norm / initial", unit: "×", yMin: 0.8, yMax: 3.3, ticks: [1, 2, 3] }
+      { key: "overlap", title: "Same-token top-8 overlap", unit: "%", min: 20, max: 100, ticks: [20, 60, 100] },
+      { key: "stalled", title: "Stalled expert parameters", unit: "%", min: 0, max: 100, ticks: [0, 50, 100] },
+      { key: "norm", title: "Relative expert weight norm", unit: "×", min: 0.8, max: 3.3, ticks: [1, 2, 3] }
     ];
-
-    const gap = isStack ? 18 : 24;
-    const colW = isStack ? w : (w - 2 * gap) / 3;
-    const rowH = isStack ? (h - 2 * gap) / 3 : h;
-
-    const ovKey = state.starveOverlay;
-    const ovLeg = document.getElementById("starveOverlayLeg");
-    const ovName = document.getElementById("starveOverlayName");
-    if (ovLeg && ovName) {
-      if (ovKey !== "none") {
-        ovLeg.style.display = "inline-flex";
-        ovName.textContent = EMPIRICAL_5B[ovKey].fullLabel;
-      } else {
-        ovLeg.style.display = "none";
-      }
-    }
-    const stCap = document.getElementById("starveCaption");
-    if (stCap && STARVE_CAPTIONS[ovKey]) {
-      stCap.innerHTML = STARVE_CAPTIONS[ovKey];
-    }
+    const { stacked, gap, col, left, plot } = depthLayout(w);
+    const row = stacked ? (h - 2 * gap) / 3 : h;
+    const ov = state.starveOverlay;
+    const hover = state.starveHoverBlock;
     const series = [
-      { key: "base", color: pal.red, width: 2.1, alpha: 0.9 },
-      ...(ovKey !== "none" ? [{ key: ovKey, color: pal.amber, width: 2.0, alpha: 0.92 }] : []),
-      { key: "poisson", color: pal.blue, width: 2.5, alpha: 1.0 }
+      { key: "base", color: pal.baseline, width: pal.baseWidth },
+      { key: "poisson", color: pal.accent, width: pal.mainWidth }
     ];
+    const legend = document.getElementById("starveOverlayLeg");
+    legend.style.display = ov === "none" ? "none" : "inline-flex";
+    if (ov !== "none") {
+      series.push({ key: ov, color: pal.overlay, width: pal.baseWidth });
+      document.getElementById("starveOverlayName").textContent = EMPIRICAL_5B[ov].fullLabel;
+    }
+    const caption = document.getElementById("starveCaption");
+    if (caption.dataset.overlay !== ov) {
+      caption.innerHTML = STARVE_CAPTIONS[ov];
+      caption.dataset.overlay = ov;
+    }
 
-    panels.forEach((pn, idx) => {
-      const ox = isStack ? 0 : idx * (colW + gap);
-      const oy = isStack ? idx * (rowH + gap) : 0;
-      const padL = 36, padR = 10, padT = 30, padB = 28;
-      const pw = colW - padL - padR;
-      const ph = rowH - padT - padB;
-      const x0 = ox + padL;
-      const y0 = oy + padT;
-
-      const xOfBlock = (b) => x0 + ((b - 1) / 30) * pw;
-      const yOfVal = (v) => y0 + (1 - (v - pn.yMin) / (pn.yMax - pn.yMin)) * ph;
-
-      // Deep blocks B20-31 subtle background band
-      const x20 = xOfBlock(20);
+    panels.forEach((panel, i) => {
+      const ox = stacked ? 0 : i * (col + gap);
+      const oy = stacked ? i * (row + gap) : 0;
+      const x = block => ox + left + (block - 1) * plot / 30;
+      const y = value => oy + 44 + (panel.max - value) * (row - 70) / (panel.max - panel.min);
+      const bottom = y(panel.min);
+      const top = y(panel.max);
+      label(ctx, panel.title, ox, oy + 9, pal.ink, "left", 13.5, 600);
       ctx.fillStyle = pal.deepBand;
-      ctx.fillRect(x20, y0, x0 + pw - x20, ph);
+      ctx.fillRect(x(19.5), top, x(31) - x(19.5), bottom - top);
+      for (const v of panel.ticks) gridRow(ctx, pal, x(1), y(v), plot, v + panel.unit);
+      for (const b of [1, 10, 20, 31]) label(ctx, "B" + b, x(b), bottom + 16, pal.muted, "center");
 
-      // Panel title
-      ctx.font = "600 12.5px 'IBM Plex Sans', sans-serif";
-      ctx.fillStyle = pal.ink;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.fillText(pn.title, x0, oy + 4);
-
-      // Y grid & ticks
-      ctx.font = "400 10.5px 'IBM Plex Mono', monospace";
-      ctx.fillStyle = pal.muted;
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      for (const tk of pn.ticks) {
-        const py = yOfVal(tk);
-        ctx.strokeStyle = pal.grid;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x0, py);
-        ctx.lineTo(x0 + pw, py);
-        ctx.stroke();
-        ctx.fillText(tk + (pn.unit === "×" ? "×" : "%"), x0 - 5, py);
+      if (hover !== null) {
+        stroke(ctx, [[x(hover), top], [x(hover), bottom]], pal.reference, 0.9, [2, 3]);
+        let px = ox;
+        const readings = [{ text: "B" + hover, color: pal.muted }];
+        for (const s of series) {
+          readings.push({ text: EMPIRICAL_5B[s.key][panel.key][hover - 1] + panel.unit, color: s.color });
+        }
+        for (const r of readings) {
+          label(ctx, r.text, px, oy + 27, r.color, "left", 11.5, 500);
+          px += ctx.measureText(r.text).width + 11;
+        }
       }
 
-      // X ticks: MoE blocks 1, 10, 19, 31
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      for (const bk of [1, 10, 19, 31]) {
-        ctx.fillText("B" + bk, xOfBlock(bk), y0 + ph + 6);
-      }
-
-      // Curves
-      for (const sr of series) {
-        const arr = EMPIRICAL_5B[sr.key][pn.key];
-        ctx.save();
-        ctx.strokeStyle = sr.color;
-        ctx.lineWidth = sr.width;
-        ctx.globalAlpha = sr.alpha;
-        ctx.beginPath();
-        for (let b = 1; b <= 31; b++) {
-          const px = xOfBlock(b);
-          const py = yOfVal(arr[b - 1]);
-          if (b === 1) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
+      // Connect the measured values directly, preserving the transition at B20.
+      const paintOrder = ov === "none" ? series : [series[0], series[2], series[1]];
+      for (const s of paintOrder) {
+        const points = EMPIRICAL_5B[s.key][panel.key].map((v, j) => [x(j + 1), y(v)]);
+        stroke(ctx, points, s.color, s.width);
+        if (hover !== null) {
+          const [px, py] = points[hover - 1];
+          dot(ctx, px, py, 3.55, pal.paper);
+          dot(ctx, px, py, 2.6, s.color);
         }
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Direct inline series labels on panel 0 (or hover readout across all 3 panels)
-      if (state.starveHoverBlock !== null) {
-        const hb = state.starveHoverBlock;
-        const hx = xOfBlock(hb);
-        ctx.strokeStyle = pal.border;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(hx, y0);
-        ctx.lineTo(hx, y0 + ph);
-        ctx.stroke();
-
-        const bVal = EMPIRICAL_5B.base[pn.key][hb - 1];
-        const pVal = EMPIRICAL_5B.poisson[pn.key][hb - 1];
-        ctx.font = "600 10.5px 'IBM Plex Mono', monospace";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        const segs = [
-          { t: `B${hb}: `, c: pal.muted },
-          { t: `${bVal}${pn.unit}`, c: pal.red },
-          { t: " · ", c: pal.muted },
-          { t: `${pVal}${pn.unit}`, c: pal.blue }
-        ];
-        if (ovKey !== "none") {
-          segs.push(
-            { t: " · ", c: pal.muted },
-            { t: `${EMPIRICAL_5B[ovKey][pn.key][hb - 1]}${pn.unit}`, c: pal.amber }
-          );
-        }
-        let cxText = x0;
-        for (const sg of segs) {
-          ctx.fillStyle = sg.c;
-          ctx.fillText(sg.t, cxText, oy + 17);
-          cxText += ctx.measureText(sg.t).width;
-        }
-
-        for (const sr of series) {
-          const vy = yOfVal(EMPIRICAL_5B[sr.key][pn.key][hb - 1]);
-          ctx.fillStyle = sr.color;
-          ctx.beginPath();
-          ctx.arc(hx, vy, 3.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (idx === 2) {
-        ctx.font = "500 10.5px 'IBM Plex Sans', sans-serif";
-        ctx.fillStyle = pal.muted;
-        ctx.textAlign = "right";
-        ctx.fillText("B20–31 deep", x0 + pw - 4, y0 + ph - 14);
       }
     });
   }
@@ -646,6 +691,8 @@
   // ==========================================================================
   // 3. FIGURE 3.1: Live Float64 Frullani Kernel & 116x Variance Matching
   // ==========================================================================
+
+  const variancePadding = { left: 36, right: 9 };
 
   function drawKernelLab() {
     const kCanvas = document.getElementById("kernelCanvas");
@@ -669,264 +716,88 @@
     const cLeg = document.getElementById("cauchyLeg");
     if (cLeg) cLeg.style.display = state.kShowCauchy ? "inline-flex" : "none";
 
-    // Left Canvas: Step-0 attention weight p_h(Delta) vs continuous target
+    // Show the measured kernel and target without an area fill masking the tails.
     {
       const { ctx, w, h } = setupCanvas(kCanvas);
-      const padL = 44, padR = 14, padT = 36, padB = 34;
-      const pw = w - padL - padR;
-      const ph = h - padT - padB;
-
-      // Auto-adapt local window range to current head's scale tau_h so every head h=0..15 is crisp!
+      const left = 43, right = 16, top = 52, bottom = h - 47;
+      const width = w - left - right;
       const useLog = cur.tau > 10;
       const maxD = useLog ? T - 1 : 16;
-      const logDen = Math.log(1 + maxD);
-      const xOfD = (d) => useLog ? padL + (Math.log(1 + d) / logDen) * pw : padL + (d / maxD) * pw;
-
-      let rawMax = 0;
-      for (let d = 0; d <= maxD; d++) {
-        if (cur.probs[d] > rawMax) rawMax = cur.probs[d];
-        if (cur.target[d] > rawMax) rawMax = cur.target[d];
-        if (cauchy && cauchy.probs[d] > rawMax) rawMax = cauchy.probs[d];
-        if (cauchy && cauchy.target[d] > rawMax) rawMax = cauchy.target[d];
-      }
-      const yMax = niceCeil3(rawMax);
-      const yOfW = (val) => padT + (1 - val / yMax) * ph;
-
-      const tauStr = cur.tau < 10 ? cur.tau.toFixed(2) : cur.tau < 1000 ? cur.tau.toFixed(1) : cur.tau.toFixed(0);
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.font = "600 13px 'IBM Plex Sans', sans-serif";
-      ctx.fillStyle = pal.ink;
-      ctx.fillText(`Step-0 kernel on head h = ${hIdx} (τ = ${tauStr} tok)`, padL, 4);
-      ctx.font = "400 11.5px 'IBM Plex Mono', monospace";
-      ctx.fillStyle = pal.muted;
-      ctx.fillText(
-        `Poisson TV = ${cur.tv.toFixed(2)} · emp. median Δ = ${cur.empMed} tok`,
-        padL,
-        20
-      );
-
-      // Y grid
-      ctx.font = "400 10.5px 'IBM Plex Mono', monospace";
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      for (let i = 0; i <= 3; i++) {
-        const frac = i / 3;
-        const val = yMax * frac;
-        const py = padT + (1 - frac) * ph;
-        ctx.strokeStyle = pal.grid;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(padL, py);
-        ctx.lineTo(padL + pw, py);
-        ctx.stroke();
-        ctx.fillStyle = pal.muted;
-        ctx.fillText(yMax >= 0.06 ? val.toFixed(2) : val.toExponential(1), padL - 6, py);
-      }
-
-      // Vertical marker at tau_h
-      if (cur.tau <= maxD) {
-        const tx = xOfD(cur.tau);
-        ctx.save();
-        ctx.strokeStyle = pal.teal;
-        ctx.lineWidth = 1.3;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.moveTo(tx, padT);
-        ctx.lineTo(tx, padT + ph);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = pal.teal;
-        ctx.font = "600 10.5px 'IBM Plex Mono', monospace";
-        ctx.textAlign = tx > padL + pw - 70 ? "right" : "left";
-        ctx.fillText(`τ = ${tauStr}`, tx + (tx > padL + pw - 70 ? -5 : 5), padT + 8);
-        ctx.restore();
-      }
-
-      // Optional Shifted Cauchy comparison (dotted target + solid crimson smeared RoPE)
+      const x = d => left + width * (useLog ? Math.log1p(d) / Math.log1p(maxD) : d / maxD);
+      const curves = [
+        { values: cur.target, color: pal.baseline, width: pal.faintWidth, dash: [4, 3] },
+        { values: cur.probs, color: pal.accent, width: pal.mainWidth }
+      ];
       if (cauchy) {
-        ctx.save();
-        ctx.strokeStyle = pal.red;
-        ctx.globalAlpha = 0.55;
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        let lastX = -999;
-        for (let d = 0; d <= maxD; d++) {
-          const px = xOfD(d);
-          if (useLog && d > 0 && d < maxD && px - lastX < 1.0) continue;
-          const py = yOfW(cauchy.target[d]);
-          if (d === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-          lastX = px;
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.globalAlpha = 0.92;
-        ctx.lineWidth = 2.1;
-        ctx.beginPath();
-        lastX = -999;
-        for (let d = 0; d <= maxD; d++) {
-          const px = xOfD(d);
-          if (useLog && d > 0 && d < maxD && px - lastX < 1.0) continue;
-          const py = yOfW(cauchy.probs[d]);
-          if (d === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-          lastX = px;
-        }
-        ctx.stroke();
-
-        ctx.fillStyle = pal.red;
-        ctx.font = "600 11px 'IBM Plex Sans', sans-serif";
-        ctx.textAlign = "right";
-        ctx.fillText(`Shifted Cauchy (TV ${cauchy.tv.toFixed(2)})`, padL + pw - 4, padT + 22);
-        ctx.restore();
+        curves.unshift(
+          { values: cauchy.target, color: pal.overlay, width: pal.faintWidth, dash: [4, 3] },
+          { values: cauchy.probs, color: pal.overlay, width: pal.baseWidth }
+        );
       }
-
-      // Continuous Poisson target dashed curve
-      ctx.save();
-      ctx.strokeStyle = pal.slate;
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      let lastX = -999;
-      for (let d = 0; d <= maxD; d++) {
-        const px = xOfD(d);
-        if (useLog && d > 0 && d < maxD && px - lastX < 1.0) continue;
-        const py = yOfW(cur.target[d]);
-        if (d === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-        lastX = px;
+      let peak = 0;
+      for (const curve of curves) {
+        for (let d = 0; d <= maxD; d++) peak = Math.max(peak, curve.values[d]);
       }
-      ctx.stroke();
-      ctx.restore();
-
-      // Realized P-plane Poisson solid curve + fill
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(xOfD(0), padT + ph);
-      lastX = -999;
-      for (let d = 0; d <= maxD; d++) {
-        const px = xOfD(d);
-        if (useLog && d > 0 && d < maxD && px - lastX < 1.0) continue;
-        ctx.lineTo(px, yOfW(cur.probs[d]));
-        lastX = px;
+      const max = niceCeil3(peak);
+      const y = p => bottom - p * (bottom - top) / max;
+      const scale = cur.tau.toFixed(cur.tau < 10 ? 2 : cur.tau < 1000 ? 1 : 0);
+      label(ctx, "Attention weight · head " + hIdx, 0, 9, pal.ink, "left", 14, 600);
+      label(ctx, "τ = " + scale + "     Median Δ = " + cur.empMed + "     TV = " + cur.tv.toFixed(2),
+        0, 29, pal.muted, "left", 12);
+      for (let i = 0; i <= 3; i++) {
+        const val = max * i / 3;
+        const tick = i === 0 ? "0" : max >= 0.06 ? val.toFixed(2) : val.toExponential(1);
+        gridRow(ctx, pal, left, y(val), width, tick);
       }
-      ctx.lineTo(xOfD(maxD), padT + ph);
-      ctx.closePath();
-      ctx.fillStyle = pal.blueFill;
-      ctx.fill();
-
-      ctx.strokeStyle = pal.blue;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      lastX = -999;
-      for (let d = 0; d <= maxD; d++) {
-        const px = xOfD(d);
-        if (useLog && d > 0 && d < maxD && px - lastX < 1.0) continue;
-        const py = yOfW(cur.probs[d]);
-        if (d === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-        lastX = px;
+      if (cur.tau <= maxD) {
+        stroke(ctx, [[x(cur.tau), top], [x(cur.tau), bottom]], pal.reference, 1, [1, 3]);
       }
-      ctx.stroke();
-
+      for (const curve of curves) {
+        const points = [];
+        for (let d = 0; d <= maxD; d++) points.push([x(d), y(curve.values[d])]);
+        stroke(ctx, points, curve.color, curve.width, curve.dash);
+      }
       if (!useLog) {
-        for (let d = 0; d <= maxD; d++) {
-          ctx.fillStyle = pal.blue;
-          ctx.beginPath();
-          ctx.arc(xOfD(d), yOfW(cur.probs[d]), 3.1, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        for (let d = 0; d <= maxD; d++) dot(ctx, x(d), y(cur.probs[d]), 1.9, pal.accent);
       }
-      ctx.restore();
-
-      // X ticks
-      ctx.font = "400 10.5px 'IBM Plex Mono', monospace";
-      ctx.fillStyle = pal.muted;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "top";
-      const xTicks = useLog ? [0, 1, 10, 100, 1000, 4095] : [0, 2, 4, 8, 12, 16];
-      for (const tk of xTicks) {
-        ctx.fillText(String(tk), xOfD(tk), padT + ph + 6);
-      }
-      ctx.font = "400 11px 'IBM Plex Sans', sans-serif";
-      ctx.fillText(useLog ? "Lookback Δ (log-spaced tokens)" : "Lookback Δ (tokens before query)", padL + pw / 2, h - 13);
+      const ticks = useLog ? [0, 1, 10, 100, 1000, 4095] : [0, 2, 4, 8, 12, 16];
+      for (const t of ticks) label(ctx, String(t), x(t), bottom + 15, pal.muted, "center");
+      label(ctx, useLog ? "Tokens back · log scale" : "Tokens back", left + width / 2, h - 10, pal.muted, "center", 12);
     }
 
-    // Right Canvas: Per-head unscaled variance spike vs gamma_h-matched 1.0x
+    // Every bar is a head. The same padding is used when picking a bar.
     {
       const { ctx, w, h } = setupCanvas(vCanvas);
-      const padL = 42, padR = 12, padT = 36, padB = 34;
-      const pw = w - padL - padR;
-      const ph = h - padT - padB;
-
-      const logMin = -0.8, logMax = 2.45;
-      const yOfLog = (lv) => padT + (1 - (lv - logMin) / (logMax - logMin)) * ph;
-
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.font = "600 13px 'IBM Plex Sans', sans-serif";
-      ctx.fillStyle = pal.ink;
-      ctx.fillText("Residual write variance across heads", padL, 4);
-      ctx.font = "400 11.5px 'IBM Plex Mono', monospace";
-      ctx.fillStyle = pal.muted;
-      ctx.fillText(`h = ${hIdx}: ${cur.varRaw.toFixed(1)}× raw → ${cur.varScaled.toFixed(2)}× (γ = ${cur.gamma.toFixed(3)})`, padL, 20);
-
-      ctx.font = "400 10.5px 'IBM Plex Mono', monospace";
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      for (const tv of [1, 10, 100]) {
-        const py = yOfLog(Math.log10(tv));
-        ctx.strokeStyle = tv === 1 ? pal.teal : pal.grid;
-        ctx.lineWidth = tv === 1 ? 1.4 : 1;
-        ctx.setLineDash(tv === 1 ? [4, 3] : []);
-        ctx.beginPath();
-        ctx.moveTo(padL, py);
-        ctx.lineTo(padL + pw, py);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = tv === 1 ? pal.teal : pal.muted;
-        ctx.fillText(tv + "×", padL - 6, py);
-      }
-
-      const slotW = pw / H;
-      const barW = Math.max(5, slotW * 0.62);
-      const baseY = padT + ph;
-
-      for (let i = 0; i < H; i++) {
-        const vr = Math.max(0.18, heads[i].varRaw);
-        const py = yOfLog(Math.log10(vr));
-        const cx = padL + (i + 0.5) * slotW;
-        const bh = Math.max(2, baseY - py);
-        const isSel = i === hIdx;
-
-        ctx.fillStyle = vr > 1.05 ? pal.red : pal.slate;
-        ctx.globalAlpha = isSel ? 0.92 : 0.35;
-        roundedRect(ctx, cx - barW / 2, baseY - bh, barW, bh, 2.5);
-        ctx.fill();
-        ctx.globalAlpha = 1.0;
-
-        // Rescaled variance dot (1.0x for sharp heads)
-        const pyS = yOfLog(Math.log10(Math.max(0.18, heads[i].varScaled)));
-        ctx.fillStyle = pal.blue;
-        ctx.beginPath();
-        ctx.arc(cx, pyS, isSel ? 3.8 : 2.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (i % 2 === 0) {
-          ctx.font = isSel ? "600 10px 'IBM Plex Mono', monospace" : "400 9.5px 'IBM Plex Mono', monospace";
-          ctx.fillStyle = isSel ? pal.ink : pal.muted;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "top";
-          ctx.fillText("h" + i, cx, baseY + 6);
+      const { left, right } = variancePadding;
+      const top = 52, bottom = h - 47;
+      const width = w - left - right;
+      const slot = width / H;
+      const logMin = -0.8;
+      const logMax = Math.max(2.45, Math.log10(Math.max(...heads.map(head => head.varRaw))) + 0.1);
+      const y = v => bottom - (Math.log10(v) - logMin) * (bottom - top) / (logMax - logMin);
+      label(ctx, "Residual variance by head", 0, 9, pal.ink, "left", 14, 600);
+      label(ctx, "Head " + hIdx + "     " + cur.varRaw.toFixed(cur.varRaw < 10 ? 2 : 1) + "× → " + cur.varScaled.toFixed(2) +
+        "×     γ = " + cur.gamma.toFixed(3), 0, 29, pal.muted, "left", 12);
+      for (const v of [1, 10, 100]) gridRow(ctx, pal, left, y(v), width, v + "×");
+      heads.forEach((head, i) => {
+        const cx = left + (i + 0.5) * slot;
+        const py = y(head.varRaw);
+        const selected = i === hIdx;
+        ctx.fillStyle = selected ? pal.baseline : pal.bar;
+        ctx.fillRect(cx - 0.29 * slot, py, 0.58 * slot, bottom - py);
+        if (selected || (i % 2 === 0 && Math.abs(i - hIdx) > 1)) {
+          label(ctx, String(i), cx, bottom + 15, selected ? pal.ink : pal.muted, "center", 11.5, selected ? 600 : 400);
         }
-      }
-      ctx.font = "400 11px 'IBM Plex Sans', sans-serif";
-      ctx.fillStyle = pal.muted;
-      ctx.textAlign = "center";
-      ctx.fillText("Bars: unscaled · Blue dots: rescaled by γ", padL + pw / 2, h - 13);
+      });
+      stroke(ctx, [[left, y(1)], [left + width, y(1)]], pal.reference, 1, [2, 3]);
+      heads.forEach((head, i) => {
+        const cx = left + (i + 0.5) * slot;
+        const py = y(head.varScaled);
+        const radius = i === hIdx ? 3.1 : 2;
+        dot(ctx, cx, py, radius + 0.8, pal.paper);
+        dot(ctx, cx, py, radius, pal.accent);
+      });
+      label(ctx, "Bars before scaling · dots after scaling", left + width / 2, h - 10, pal.muted, "center", 12);
     }
 
     // Dynamic prose caption
@@ -935,7 +806,7 @@
     if (alpha <= 1.0) {
       cap.innerHTML =
         `<strong>Sub-critical &alpha; = ${alpha.toFixed(1)} &le; 1:</strong> The continuous integral diverges with sequence length <em>T</em>, so local focus fades into the prefix tail (empirical median jumps to ${cur.empMed} tokens vs. target &tau;<sub>${hIdx}</sub> = ${tauStr}).`;
-    } else if (Math.abs(alpha - 2.0) > 0.15) {
+    } else if (alpha !== 2) {
       const drift = alpha < 2.0 ? "leaks past" : "contracts inside";
       cap.innerHTML =
         `<strong>Off-critical &alpha; = ${alpha.toFixed(1)} &ne; 2:</strong> Probability mass ${drift} &tau;<sub>${hIdx}</sub> = ${tauStr} (empirical median shifts to ${cur.empMed} tokens). Only &alpha; = 2 splits half-plane mass evenly at &tau;<sub><em>h</em></sub>.`;
@@ -946,7 +817,7 @@
       cap.innerHTML =
         `<strong>Aligned Poisson vs. shifted Cauchy (h = ${hIdx}, P = ${P}):</strong> On this head, ${cmpNote}, while both initializations reach similar 6k validation loss (2.9394 vs. 2.9382).`;
     } else {
-      const varNote = cur.varRaw > 1.02
+      const varNote = cur.varRaw > 1.0
         ? `multiplying <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em>,${hIdx}</sub> by &gamma;<sub>${hIdx}</sub> = ${cur.gamma.toFixed(3)} neutralizes the ${cur.varRaw.toFixed(1)}&times; unscaled variance spike to 1.00&times;.`
         : `wide pooling (<em>N</em><sub>${hIdx}</sub> = ${cur.nEff.toFixed(0)} &ge; <em>N</em><sub>u</sub>) leaves <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em>,${hIdx}</sub> unscaled (&gamma;<sub>${hIdx}</sub> = 1.000).`;
       cap.innerHTML =
@@ -1019,160 +890,63 @@
     if (!canvas) return;
     const { ctx, w, h } = setupCanvas(canvas);
     const pal = palette();
-
-    const padL = 46, padR = w < 520 ? 18 : 82, padT = 26, padB = 30;
-    const pw = w - padL - padR;
-    const ph = h - padT - padB;
-    const yMin = 2.68, yMax = 3.10;
-
-    const xOfS = (s) => padL + ((s - 5) / 15) * pw;
-    const yOfL = (v) => padT + (1 - (v - yMin) / (yMax - yMin)) * ph;
-
-    if (w >= 520) {
-      ctx.font = "500 10.5px 'IBM Plex Sans', sans-serif";
-      ctx.fillStyle = pal.muted;
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.fillText("Val. loss (nats)", 4, 4);
-    } else {
-      // Compact 1-line color legend on narrow mobile where right-margin labels are hidden
-      ctx.font = "600 10.5px 'IBM Plex Sans', sans-serif";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      let lx = padL;
-      const items = [
-        { t: "Base", c: pal.red },
-        ...(state.selectedMethod !== "base" && state.selectedMethod !== "poisson"
-          ? [{ t: EMPIRICAL_5B[state.selectedMethod].label, c: pal.amber }]
-          : []),
-        { t: "Poisson Init", c: pal.blue }
-      ];
-      for (const it of items) {
-        ctx.fillStyle = it.c;
-        ctx.fillRect(lx, 9, 9, 2.5);
-        lx += 13;
-        ctx.fillText(it.t, lx, 3);
-        lx += ctx.measureText(it.t).width + 12;
+    const narrow = w < 520;
+    const left = 35, right = w - (narrow ? 14 : 82);
+    const top = narrow ? 38 : 13, bottom = h - 46;
+    const x = step => left + (step - 5) * (right - left) / 15;
+    const y = loss => top + (3.10 - loss) * (bottom - top) / 0.42;
+    const selected = state.selectedMethod;
+    const match = EMPIRICAL_5B[selected];
+    const series = [
+      { key: "base", color: pal.baseline, width: pal.baseWidth },
+      { key: "poisson", color: pal.accent, width: pal.mainWidth }
+    ];
+    const others = ["shortconv", "llal", "poschannel"];
+    if (others.includes(selected)) {
+      series.splice(1, 0, { key: selected, color: pal.overlay, width: pal.baseWidth });
+    }
+    if (narrow) {
+      let lx = 1;
+      for (const s of series) {
+        const name = EMPIRICAL_5B[s.key].label;
+        stroke(ctx, [[lx, 10], [lx + 14, 10]], s.color, s.width);
+        label(ctx, name, lx + 19, 10, pal.ink, "left", 12, 500);
+        lx += ctx.measureText(name).width + 32;
       }
     }
-
-    ctx.font = "400 10.5px 'IBM Plex Mono', monospace";
-    ctx.fillStyle = pal.muted;
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    for (const yv of [2.70, 2.80, 2.90, 3.00, 3.10]) {
-      const py = yOfL(yv);
-      ctx.strokeStyle = pal.grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(padL, py);
-      ctx.lineTo(padL + pw, py);
-      ctx.stroke();
-      ctx.fillText(yv.toFixed(2), padL - 6, py);
+    for (const v of [2.70, 2.80, 2.90, 3.00, 3.10]) {
+      gridRow(ctx, pal, left, y(v), right - left, v.toFixed(2));
     }
-
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    for (const sk of STEPS_K) {
-      ctx.fillText(sk + "k", xOfS(sk), padT + ph + 6);
+    const mx = x(match.interceptStep), my = y(match.interceptLoss);
+    // Keep the reported crossing legible when it is close to a regular tick.
+    for (const tick of STEPS_K) {
+      if (Math.abs(x(tick) - mx) >= 32) label(ctx, tick + "k", x(tick), bottom + 16, pal.muted, "center");
     }
-    ctx.font = "400 11px 'IBM Plex Sans', sans-serif";
-    ctx.fillText(
-      w < 460 ? "Training steps (5k–20k)" : "Training steps (5k–20k · 0.26M tokens/step)",
-      padL + pw / 2,
-      h - 12
-    );
+    label(ctx, narrow ? "Training steps" : "Training steps · 0.26M tokens per step",
+      (left + right) / 2, h - 9, pal.muted, "center", 12);
 
-    const order = ["base", "shortconv", "llal", "poschannel", "poisson"];
-    for (const key of order) {
-      const m = EMPIRICAL_5B[key];
-      const isSel = key === state.selectedMethod;
-      const isPoisson = key === "poisson";
-      const col = isPoisson ? pal.blue : isSel ? pal.amber : key === "base" ? pal.red : pal.slate;
-
-      ctx.save();
-      ctx.strokeStyle = col;
-      ctx.globalAlpha = isPoisson || isSel || key === "base" ? 1.0 : 0.34;
-      ctx.lineWidth = isPoisson || isSel ? 2.7 : 1.6;
-      ctx.beginPath();
-      for (let i = 0; i < STEPS_K.length; i++) {
-        const px = xOfS(STEPS_K[i]);
-        const py = yOfL(m.losses5to20[i]);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-
-      for (let i = 0; i < STEPS_K.length; i++) {
-        const px = xOfS(STEPS_K[i]);
-        const py = yOfL(m.losses5to20[i]);
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.arc(px, py, isPoisson || isSel ? 3.5 : 2.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (w >= 520 && (isPoisson || key === "base" || isSel)) {
-        ctx.fillStyle = col;
-        ctx.font = isPoisson || isSel ? "600 11px 'IBM Plex Sans', sans-serif" : "500 10.5px 'IBM Plex Sans', sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        let ly = yOfL(m.losses5to20[3]);
-        if (state.selectedMethod === "poschannel") {
-          if (key === "poschannel") ly -= 5;
-          if (key === "poisson") ly += 5;
-        }
-        ctx.fillText(m.label, xOfS(20) + 6, ly);
-      }
-      ctx.restore();
+    const checkpoints = key => EMPIRICAL_5B[key].losses5to20.map((loss, i) => [x(STEPS_K[i]), y(loss)]);
+    for (const key of others) {
+      if (key !== selected) stroke(ctx, checkpoints(key), pal.faint, pal.faintWidth);
     }
-
-    // Token-savings intercept callout
-    const sel = EMPIRICAL_5B[state.selectedMethod];
-    const ix = xOfS(sel.interceptStep);
-    const iy = yOfL(sel.interceptLoss);
-    const x20 = xOfS(20);
-
-    ctx.save();
-    ctx.strokeStyle = pal.teal;
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath();
-    ctx.moveTo(ix, iy);
-    ctx.lineTo(x20, iy);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = pal.teal;
-    ctx.beginPath();
-    ctx.arc(ix, iy, 4.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Non-overlapping callout label in upper-right empty space
-    ctx.font = "600 11px 'IBM Plex Sans', sans-serif";
-    const lbl = w < 460 ? `Matches at ${sel.interceptStep}k` : sel.interceptText;
-    const tw = ctx.measureText(lbl).width;
-    const bx = Math.max(padL + 4, padL + pw - tw - 16);
-    const by = padT + 4;
-    ctx.strokeStyle = pal.teal;
-    ctx.globalAlpha = 0.35;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(Math.max(bx + 10, Math.min(bx + tw + 6, ix)), by + 20);
-    ctx.lineTo(ix, iy - 5);
-    ctx.stroke();
-    ctx.globalAlpha = 1.0;
-
-    roundedRect(ctx, bx, by, tw + 14, 20, 5);
-    ctx.fillStyle = pal.tealFill;
-    ctx.fill();
-    ctx.fillStyle = pal.teal;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(lbl, bx + (tw + 14) / 2, by + 10);
-    ctx.restore();
-
-    document.getElementById("lossCaption").innerHTML = sel.story;
+    // The reported match is measured separately from the four checkpoint samples.
+    // Label its step on the axis without implying an interpolated loss.
+    stroke(ctx, [[mx, bottom + 3], [mx, my], [right, my]], pal.reference, 0.95, [2, 3]);
+    label(ctx, match.interceptStep + "k", mx, bottom + 16, pal.accent, "center", 11.5, 600);
+    let previousY = -Infinity;
+    for (const s of series) {
+      const points = checkpoints(s.key);
+      stroke(ctx, points, s.color, s.width);
+      for (const [px, py] of points) dot(ctx, px, py, s.key === "poisson" ? 2.4 : 2, s.color);
+      if (!narrow) {
+        const last = points[points.length - 1];
+        const ly = Math.max(previousY + 15, last[1]);
+        label(ctx, EMPIRICAL_5B[s.key].label, right + 7, ly, s.color, "left", 12, 500);
+        previousY = ly;
+      }
+    }
+    document.getElementById("matchNote").textContent = match.interceptText;
+    document.getElementById("lossCaption").innerHTML = match.story;
   }
 
   // ==========================================================================
@@ -1222,15 +996,17 @@
 
   function initCopyButtons() {
     document.querySelectorAll("[data-copy]").forEach((btn) => {
+      const orig = btn.textContent;
+      let resetTimer;
       btn.addEventListener("click", () => {
         const target = document.getElementById(btn.getAttribute("data-copy"));
         if (!target) return;
         const txt = target.dataset.raw || target.textContent.trim();
-        const orig = btn.textContent;
         const done = () => {
+          clearTimeout(resetTimer);
           btn.classList.add("copied");
           btn.textContent = "Copied";
-          setTimeout(() => {
+          resetTimer = setTimeout(() => {
             btn.classList.remove("copied");
             btn.textContent = orig;
           }, 1600);
@@ -1271,7 +1047,6 @@
   }
 
   function renderAll() {
-    drawHero();
     drawStarve();
     drawKernelLab();
     drawLoss();
@@ -1281,8 +1056,6 @@
     // Theme toggle
     const syncThemeUI = () => {
       const dark = isDark();
-      document.getElementById("iconSun").style.display = dark ? "block" : "none";
-      document.getElementById("iconMoon").style.display = dark ? "none" : "block";
       document.getElementById("themeToggle").setAttribute("aria-pressed", dark ? "true" : "false");
     };
     syncThemeUI();
@@ -1294,37 +1067,12 @@
       renderAll();
     });
 
-    // Hero controls
-    const heroSlider = document.getElementById("heroHeadSlider");
-    const heroPlayBtn = document.getElementById("heroPlayBtn");
-    const stopHeroPlay = () => {
-      if (state.heroTimer) {
-        clearInterval(state.heroTimer);
-        state.heroTimer = null;
-        document.getElementById("heroPlayIcon").style.display = "block";
-        document.getElementById("heroPauseIcon").style.display = "none";
-        heroPlayBtn.setAttribute("aria-pressed", "false");
-      }
-    };
-    heroSlider.addEventListener("input", (e) => {
-      stopHeroPlay();
-      state.heroHead = Number(e.target.value);
-      drawHero();
-    });
-    heroPlayBtn.addEventListener("click", () => {
-      if (state.heroTimer) {
-        stopHeroPlay();
-      } else {
-        document.getElementById("heroPlayIcon").style.display = "none";
-        document.getElementById("heroPauseIcon").style.display = "block";
-        heroPlayBtn.setAttribute("aria-pressed", "true");
-        state.heroTimer = setInterval(() => {
-          state.heroHead = (state.heroHead + 1) % 16;
-          heroSlider.value = String(state.heroHead);
-          drawHero();
-        }, 850);
-      }
-    });
+    const length = 4096;
+    const heads = Array.from({ length: 16 }, (_, h) =>
+      evalKernelHead(h, 16, 16, length, 2, "poisson")
+    );
+    initOverview(heads);
+    initHeadMap(heads);
 
     // Figure 1.1 controls & pointer hover/scrub
     document.querySelectorAll("[data-overlay]").forEach((btn) => {
@@ -1341,15 +1089,12 @@
     const stCanvas = document.getElementById("starveCanvas");
     const onStarvePtr = (clientX) => {
       const rect = stCanvas.getBoundingClientRect();
-      const mx = clientX - rect.left;
-      const isStack = window.matchMedia("(max-width: 660px)").matches || rect.width < 580;
-      const gap = isStack ? 18 : 24;
-      const colW = isStack ? rect.width : (rect.width - 2 * gap) / 3;
-      const localX = isStack ? mx : (mx % (colW + gap));
-      const padL = 36, padR = 10;
-      const pw = colW - padL - padR;
-      if (localX < padL || localX > padL + pw) return;
-      const b = Math.min(31, Math.max(1, Math.round(1 + ((localX - padL) / pw) * 30)));
+      const w = Math.floor(rect.width);
+      const { stacked, col, gap, left, plot } = depthLayout(w);
+      const mx = (clientX - rect.left) * w / rect.width;
+      const local = stacked ? mx : mx % (col + gap);
+      const b = local < left - 4 || local > left + plot + 4 ? null :
+        Math.min(31, Math.max(1, Math.round(1 + (local - left) * 30 / plot)));
       if (b !== state.starveHoverBlock) {
         state.starveHoverBlock = b;
         drawStarve();
@@ -1359,7 +1104,8 @@
     stCanvas.addEventListener("pointermove", (e) => {
       if (e.pointerType === "mouse" || e.pointerType === "touch" || e.buttons > 0) onStarvePtr(e.clientX);
     });
-    stCanvas.addEventListener("pointerleave", () => {
+    stCanvas.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "touch") return;
       state.starveHoverBlock = null;
       drawStarve();
     });
@@ -1398,9 +1144,10 @@
     vCanvas.style.cursor = "pointer";
     const pickVarHead = (clientX) => {
       const rect = vCanvas.getBoundingClientRect();
-      const padL = 42, padR = 12;
-      const pw = rect.width - padL - padR;
-      const mx = clientX - rect.left;
+      const { left: padL, right: padR } = variancePadding;
+      const w = Math.floor(rect.width);
+      const pw = w - padL - padR;
+      const mx = (clientX - rect.left) * w / rect.width;
       if (mx < padL || mx > padL + pw) return;
       const h = Math.min(15, Math.max(0, Math.floor(((mx - padL) / pw) * 16)));
       state.kHead = h;
@@ -1418,6 +1165,8 @@
     initScrollSpy();
     renderAll();
 
+    if (document.fonts) document.fonts.ready.then(renderAll);
+
     // Synchronous container ResizeObserver eliminates anamorphic canvas squishing on mobile/viewport transitions
     if (typeof ResizeObserver !== "undefined") {
       let rafId = 0;
@@ -1428,9 +1177,7 @@
           renderAll();
         });
       });
-      const heroViz = document.querySelector(".hero-viz");
       const proseEl = document.querySelector(".prose");
-      if (heroViz) ro.observe(heroViz);
       if (proseEl) ro.observe(proseEl);
     }
     window.addEventListener("resize", () => {
