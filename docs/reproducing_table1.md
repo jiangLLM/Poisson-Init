@@ -76,7 +76,7 @@ Restarting the same command automatically resumes from the latest completed chec
 ## 4. Evaluate Table 1 & Table 3 Metrics
 
 During training, each run automatically logs:
-- Validation loss every `1,000` steps (`4M`-token split, and `2M`-token split at `mask_every=2,500` & `stop_step=20,000`),
+- Validation loss every `1,000` steps on the fixed held-out `4M`-token validation set (`4,194,304` tokens),
 - Solo and joint (`B1-3`, `B1-6`) routed-expert masking $\Delta\mathcal{L}$ (`active_routed_layers` counts blocks with $\operatorname{round}(\Delta\mathcal{L}_l, 3) \ge 0.005$ nats),
 - Stalled parameter shares ($\sqrt{v} < 10^{-8}$) for attention projections and routed experts every `250` steps,
 - Full BF16 weight snapshots in `runs/<run_id>/weights/step_XXXXXXX.pt` at steps `500, 1000, 2000, 4000, 6000, 10000, 15000, 20000`.

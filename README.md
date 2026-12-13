@@ -82,7 +82,7 @@ Follow the guides for your next step:
 
 On a 5B sparse MoE model trained for 20k steps (5.2B tokens):
 
-- **Pretraining efficiency:** reaches Base's final validation loss with **39% fewer tokens**, and achieves **2.7001** validation loss versus Base's **2.7863** at 20k steps.
+- **Pretraining efficiency:** reaches Base's final validation loss with **39% fewer tokens**, and achieves **2.6953** validation loss versus Base's **2.7804** at 20k steps.
 - **Layer utilization:** all **31/31 attention layers** and **31/31 routed-expert layers** are active under the paper's layer-removal criterion.
 
 See the [full results](docs/results.md) for comparisons and figures, and the

@@ -522,15 +522,13 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
             summary.update(preempted=True, step=step, exit_code=PREEMPTED_EXIT_CODE)
             return True
 
-        def evaluate(step: int, mask: bool, log_eval: bool = True) -> dict[str, float]:
+        def evaluate(step: int, mask: bool) -> dict[str, float]:
             t0 = time.time()
             if mask:
                 result = masking_test(model, val, n_mask, device)
                 log("mask", step, **result)
-                if log_eval:
-                    log("eval", step, loss=result["loss"], lens_l1=result["lens_l1"])
                 log.print(
-                    f"step {step} val loss {result['loss']:.4f}, lens {result['lens_l1']:.4f}, "
+                    f"step {step} mask loss {result['loss']:.4f}, lens {result['lens_l1']:.4f}, "
                     f"active routed layers {result['active_routed_layers']}/{len(model.moe_blocks)}"
                 )
                 summary["mask"] = result
@@ -559,17 +557,16 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
             stats_missing, mask_missing, eval_missing, weights_missing = (
                 bool(x) for x in D.all_reduce_sum(missing).tolist()
             )
-            legacy_mask = start % cfg.mask_every == 0 or start == cfg.stop_step
             if stats_missing:
                 stats(start, model, optimizer, None, None)
             if stop_if_requested(start):
                 return summary
             if mask_missing:
-                evaluate(start, mask=True, log_eval=legacy_mask)
+                evaluate(start, mask=True)
             if stop_if_requested(start):
                 return summary
-            if eval_missing and not (legacy_mask and mask_missing):
-                evaluate(start, mask=legacy_mask)
+            if eval_missing:
+                evaluate(start, mask=False)
             if stop_if_requested(start):
                 return summary
             if weights_missing:
@@ -676,12 +673,11 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
                 spent["stats"] = time.time() - t0
                 if stop_if_requested(done):
                     return summary
-            legacy_mask = done % cfg.mask_every == 0 or done == cfg.stop_step
             if cfg.mask_at(done):
-                spent.update(evaluate(done, mask=True, log_eval=legacy_mask))
+                spent.update(evaluate(done, mask=True))
                 if stop_if_requested(done):
                     return summary
-            if not legacy_mask and done % cfg.eval_every == 0:
+            if done % cfg.eval_every == 0 or done == cfg.stop_step:
                 spent.update(evaluate(done, mask=False))
                 if stop_if_requested(done):
                     return summary

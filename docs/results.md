@@ -10,13 +10,13 @@ Results reported in [Table 1 of the paper](https://arxiv.org/abs/2612.12933): a 
   <img src="../assets/figures/fig_main_loss.png" alt="5B Sparse MoE 20k-step pretraining dynamics and layerwise breakdown" width="900">
 </p>
 
-| Method | Config | 1k ↓ | 5k ↓ | 10k ↓ | 15k ↓ | 20k ↓ | Tokens Saved ↑ | Active Attn. (/31) ↑ | Attn. Stalled (%) ↓ | Active Experts (/31) ↑ | Experts Stalled (%) ↓ |
+| Method | Config | 1k ↓ | 6k ↓ | 12k ↓ | 16k ↓ | 20k ↓ | Tokens Saved ↑ | Active Attn. (/31) ↑ | Attn. Stalled (%) ↓ | Active Experts (/31) ↑ | Experts Stalled (%) ↓ |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Base | [`base.json`](../configs/table1/base.json) | 4.0916 | 3.0820 | 2.9070 | 2.8336 | 2.7863 | — | 14 | 25.0 | 28 | 45.6 |
-| ShortConv | [`shortconv.json`](../configs/table1/shortconv.json) | 4.1177 | 3.0685 | 2.8819 | 2.8018 | 2.7526 | 17% | 15 | 18.7 | **31** | 3.2 |
-| LLAL | [`llal.json`](../configs/table1/llal.json) | 4.0760 | 3.0422 | 2.8644 | 2.7844 | 2.7342 | 26% | 16 | 10.4 | 22 | **0.1** |
-| PosChannel | [`poschannel.json`](../configs/table1/poschannel.json) | 3.9383 | 3.0293 | 2.8531 | 2.7747 | 2.7250 | 30% | 18 | 5.2 | **31** | 4.3 |
-| **Poisson Init** | [`poisson.json`](../configs/table1/poisson.json) | **3.8712** | **3.0000** | **2.8278** | **2.7491** | **2.7001** | **39%** | **31** | **0.3** | **31** | 1.1 |
+| Base | [`base.json`](../configs/table1/base.json) | 4.0916 | 3.0179 | 2.8636 | 2.8155 | 2.7804 | — | 14 | 25.0 | 28 | 45.6 |
+| ShortConv | [`shortconv.json`](../configs/table1/shortconv.json) | 4.1177 | 2.9994 | 2.8363 | 2.7846 | 2.7469 | 18% | 15 | 18.7 | **31** | 3.2 |
+| LLAL | [`llal.json`](../configs/table1/llal.json) | 4.0760 | 2.9800 | 2.8193 | 2.7674 | 2.7291 | 26% | 16 | 10.4 | 22 | **0.1** |
+| PosChannel | [`poschannel.json`](../configs/table1/poschannel.json) | 3.9383 | 2.9669 | 2.8088 | 2.7574 | 2.7197 | 30% | 18 | 5.2 | **31** | 4.3 |
+| **Poisson Init** | [`poisson.json`](../configs/table1/poisson.json) | **3.8712** | **2.9394** | **2.7842** | **2.7328** | **2.6953** | **39%** | **31** | **0.3** | **31** | 1.1 |
 
 <p align="center">
   <img src="../assets/figures/fig_attn_heatmap.png" alt="Per-block attention contribution heatmap at step 20k" width="900">

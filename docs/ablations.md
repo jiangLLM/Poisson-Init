@@ -29,19 +29,11 @@ Or run an individual prior:
 DATA_DIR=/path/to/fineweb_edu OUT_DIR=runs bash scripts/run_ablations.sh cauchy
 ```
 
-### Evaluating Step-6k 4M Validation Split & Active Attention Layers
+### Evaluating Step-6k Active Attention Layers
 
-For runs with `stop_step=6000`, step `6,000` runs the final-step `2M`-token masking pass during training. To evaluate any `step_0006000.pt` snapshot on the exact `4M`-token split (`4,194,304` tokens) reported in Table 2 and measure `Attn. Active` across `B1–19` and `B20–31`:
+During training, step `6,000` automatically logs validation loss on the held-out `4M`-token validation set (`4,194,304` tokens) alongside routed-expert stalling and masking metrics. To measure solo per-block attention removal $\Delta\mathcal{L}$ (for `B1–19` and `B20–31` `Attn. Active` counts in Table 2) on a saved `step_0006000.pt` snapshot:
 
 ```bash
-# 4M-token validation loss & routed-expert masking:
-python -m poisson_init.analyze \
-  runs/cauchy-s0/weights/step_0006000.pt \
-  --data-dir /path/to/fineweb_edu \
-  --mask-tokens 4194304 \
-  --out runs/cauchy-s0/eval_4m.jsonl
-
-# Solo per-block attention removal Delta L (for B1-19 and B20-31 Attn. Active counts):
 python -m poisson_init.probe \
   runs/cauchy-s0/weights/step_0006000.pt \
   --data-dir /path/to/fineweb_edu \

@@ -78,7 +78,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
         onerror="this.onerror=null;this.href='https://unpkg.com/katex@0.16.11/dist/katex.min.css';">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to article</a>
@@ -207,7 +207,7 @@
 
       <div class="callout">
         <span class="callout-title">What if we give only the early layers a head start?</span>
-        In a separate experiment, we gave four heads per block a local prior in blocks 0&ndash;19. At step 6,000, removing attention raised validation loss by at least 0.005 nats in just <strong>1 of the 12</strong> deeper blocks. When we applied that same prior throughout the network, <strong>all 12</strong> cleared the threshold. <a href="https://arxiv.org/html/2612.12933v2#S4.T2">Table 2</a>
+        In a separate experiment, we gave four heads per block a local prior in blocks 0&ndash;19. At step 6,000, removing attention raised validation loss by at least 0.005 nats in just <strong>1 of the 12</strong> deeper blocks. When we applied that same prior throughout the network, <strong>all 12</strong> cleared the threshold. <a href="https://arxiv.org/html/2612.12933#S4.T2">Table 2</a>
       </div>
 
       <!-- ==================================================================
@@ -347,9 +347,9 @@
           <span>Validation loss (nats)</span>
           <span id="matchNote" aria-live="polite"></span>
         </div>
-        <canvas id="lossCanvas" class="viz-canvas" role="img" aria-label="Validation loss curves from 5k to 20k steps and token savings intercept"></canvas>
+        <canvas id="lossCanvas" class="viz-canvas" role="img" aria-label="Validation loss curves from 4k to 20k steps and token savings intercept"></canvas>
         <p class="viz-caption" id="lossCaption">
-          <strong>Poisson Init</strong> reaches <strong>Base</strong>&rsquo;s 20k validation loss at step <strong>12.3k (39% fewer tokens)</strong> and lowers 20k loss to <strong>2.7001 nats</strong> (&minus;0.0862 vs. Base), while keeping all <strong>31 / 31</strong> attention layers and <strong>31 / 31</strong> routed-expert layers active within ~1% step-time overhead.
+          <strong>Poisson Init</strong> reaches <strong>Base</strong>&rsquo;s 20k validation loss at step <strong>12.3k (39% fewer tokens)</strong> and lowers 20k loss to <strong>2.6953 nats</strong> (&minus;0.0851 vs. Base), while keeping all <strong>31 / 31</strong> attention layers and <strong>31 / 31</strong> routed-expert layers active within ~1% step-time overhead.
         </p>
       </figure>
 
@@ -369,35 +369,35 @@
           <tbody>
             <tr>
               <td>Base</td>
-              <td>2.7863</td>
+              <td>2.7804</td>
               <td>&mdash;</td>
               <td>14 / 31</td>
               <td>28 / 31</td>
             </tr>
             <tr>
               <td>ShortConv</td>
-              <td>2.7526</td>
-              <td>17%</td>
+              <td>2.7469</td>
+              <td>18%</td>
               <td>15 / 31</td>
               <td class="best">31 / 31</td>
             </tr>
             <tr>
               <td>LLAL</td>
-              <td>2.7342</td>
+              <td>2.7291</td>
               <td>26%</td>
               <td>16 / 31</td>
               <td>22 / 31</td>
             </tr>
             <tr>
               <td>PosChannel</td>
-              <td>2.7250</td>
+              <td>2.7197</td>
               <td>30%</td>
               <td>18 / 31</td>
               <td class="best">31 / 31</td>
             </tr>
             <tr class="ours">
               <td>Poisson Init</td>
-              <td class="best">2.7001</td>
+              <td class="best">2.6953</td>
               <td class="best">39%</td>
               <td class="best">31 / 31</td>
               <td class="best">31 / 31</td>
@@ -415,46 +415,46 @@
             <tr>
               <th scope="col">Method</th>
               <th scope="col">1k</th>
-              <th scope="col">5k</th>
-              <th scope="col">10k</th>
-              <th scope="col">15k</th>
+              <th scope="col">6k</th>
+              <th scope="col">12k</th>
+              <th scope="col">16k</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td>Base</td>
               <td>4.0916</td>
-              <td>3.0820</td>
-              <td>2.9070</td>
-              <td>2.8336</td>
+              <td>3.0179</td>
+              <td>2.8636</td>
+              <td>2.8155</td>
             </tr>
             <tr>
               <td>ShortConv</td>
               <td>4.1177</td>
-              <td>3.0685</td>
-              <td>2.8819</td>
-              <td>2.8018</td>
+              <td>2.9994</td>
+              <td>2.8363</td>
+              <td>2.7846</td>
             </tr>
             <tr>
               <td>LLAL</td>
               <td>4.0760</td>
-              <td>3.0422</td>
-              <td>2.8644</td>
-              <td>2.7844</td>
+              <td>2.9800</td>
+              <td>2.8193</td>
+              <td>2.7674</td>
             </tr>
             <tr>
               <td>PosChannel</td>
               <td>3.9383</td>
-              <td>3.0293</td>
-              <td>2.8531</td>
-              <td>2.7747</td>
+              <td>2.9669</td>
+              <td>2.8088</td>
+              <td>2.7574</td>
             </tr>
             <tr class="ours">
               <td>Poisson Init</td>
               <td class="best">3.8712</td>
-              <td class="best">3.0000</td>
-              <td class="best">2.8278</td>
-              <td class="best">2.7491</td>
+              <td class="best">2.9394</td>
+              <td class="best">2.7842</td>
+              <td class="best">2.7328</td>
             </tr>
           </tbody>
         </table>
@@ -615,7 +615,7 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
   </footer>
 
   <!-- First-party interactive script loads first -->
-  <script defer src="app.js?v=9"></script>
+  <script defer src="app.js?v=10"></script>
   <script>
     window.__runKatex = function () {
       if (window.katex && window.renderMathInElement) {

@@ -7,84 +7,85 @@
   "use strict";
 
   const PLANES_LIST = [4, 8, 16, 24, 32, 64];
-  const STEPS_K = [5, 10, 15, 20];
+  const STEPS_K = [4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 20];
+  const LOSS_TICKS = [4, 8, 12, 16, 20];
 
-  // Exact 31-block step-20k empirical arrays extracted lossless from fig_main_loss.pdf & fig_attn_heatmap_v2.pdf
+  // Exact 31-block step-20k empirical arrays and 4M-token validation trajectories (Table 1 & Figure 4)
   const EMPIRICAL_5B = {
     base: {
       label: "Base",
       fullLabel: "Base (bias-free RoPE)",
-      losses5to20: [3.0820, 2.9070, 2.8336, 2.7863],
+      losses4to20: [3.1440, 3.0179, 2.9781, 2.9473, 2.9201, 2.8802, 2.8636, 2.8499, 2.8381, 2.8155, 2.8043, 2.7960, 2.7874, 2.7804],
       attnActive: 14,
       expActive: 28,
       interceptStep: 12.3,
-      interceptLoss: 2.7863,
+      interceptLoss: 2.7804,
       interceptText: "Poisson matches Base 20k at 12.3k (−39% tokens)",
       attn31: [0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,1,0,1,0,1, 2,1,1,0,2,2,1,2,2,2,2,2],
       overlap: [93.4,90.7,92.2,92.4,83.6,81.5,82.5,83.2,84.0,85.7,86.8,88.1,89.9,91.8,88.6,90.4,89.6,79.1,59.6,30.9,32.3,30.5,35.7,45.8,30.3,33.2,33.1,35.3,41.9,43.2,35.9],
       stalled: [89.2,86.5,85.0,85.8,80.7,76.9,77.3,76.5,77.7,78.6,77.8,77.6,77.9,78.3,65.7,68.0,68.1,49.9,34.9,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1],
       norm: [1.23,1.32,1.34,1.29,1.36,1.33,1.30,1.31,1.24,1.22,1.21,1.21,1.13,1.12,1.28,1.22,0.95,1.07,1.27,2.94,2.93,2.97,2.95,2.96,3.02,3.04,3.05,3.07,3.08,3.10,3.10],
-      story: "<strong>Base (2.7863 nats):</strong> Deeper layers escape the positional saddle point first and capture local context, leaving 16 of 19 shallow-to-middle attention blocks inactive (14 / 31 active overall) and 45.6% of routed-expert parameters stalled."
+      story: "<strong>Base (2.7804 nats):</strong> Deeper layers escape the positional saddle point first and capture local context, leaving 16 of 19 shallow-to-middle attention blocks inactive (14 / 31 active overall) and 45.6% of routed-expert parameters stalled."
     },
     shortconv: {
       label: "ShortConv",
       fullLabel: "ShortConv (B1–19, k=3)",
-      losses5to20: [3.0685, 2.8819, 2.8018, 2.7526],
+      losses4to20: [3.1375, 2.9994, 2.9592, 2.9263, 2.8967, 2.8545, 2.8363, 2.8214, 2.8082, 2.7846, 2.7727, 2.7630, 2.7545, 2.7469],
       attnActive: 15,
       expActive: 31,
-      interceptStep: 14.7,
-      interceptLoss: 2.7526,
-      interceptText: "Poisson matches ShortConv 20k at 14.7k (−26% tokens)",
+      interceptStep: 14.8,
+      interceptLoss: 2.7469,
+      interceptText: "Poisson matches ShortConv 20k at 14.8k (−26% tokens)",
       attn31: [0,0, 0,0,0,0,0,1,0,1, 0,0,0,0,1,0,0,0,1, 2,1,2,0,1,2,1,2,2,2,1,2],
       overlap: [64.0,59.8,66.1,62.5,60.3,61.7,50.9,44.8,40.2,34.8,34.1,33.7,31.0,31.5,31.0,32.5,32.0,32.0,32.0,29.7,34.6,29.3,36.0,44.5,27.4,29.1,33.3,31.2,36.2,39.6,34.5],
       stalled: [30.8,14.9,19.3,13.5,8.1,8.3,2.1,0.7,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.3],
       norm: [1.88,2.05,1.99,2.08,2.20,2.20,2.45,2.65,2.70,2.85,2.82,2.85,2.86,2.86,2.88,2.89,2.89,2.87,2.83,2.85,2.81,2.90,2.87,2.94,3.02,3.02,3.02,3.06,3.08,3.08,3.08],
-      story: "<strong>ShortConv (2.7526 nats, +4% step time):</strong> Supplying 3-gram convolutions to the MoE input activates all 31 expert layers (3.2% stalled), but bypasses upstream attention and leaves shallow attention largely inactive (15 / 31 active, 18.7% stalled)."
+      story: "<strong>ShortConv (2.7469 nats, +4% step time):</strong> Supplying 3-gram convolutions to the MoE input activates all 31 expert layers (3.2% stalled), but bypasses upstream attention and leaves shallow attention largely inactive (15 / 31 active, 18.7% stalled)."
     },
     llal: {
       label: "LLAL",
       fullLabel: "LLAL (Block-1 aux loss)",
-      losses5to20: [3.0422, 2.8644, 2.7844, 2.7342],
+      losses4to20: [3.1075, 2.9800, 2.9388, 2.9064, 2.8788, 2.8376, 2.8193, 2.8044, 2.7902, 2.7674, 2.7548, 2.7458, 2.7364, 2.7291],
       attnActive: 16,
       expActive: 22,
-      interceptStep: 16.5,
-      interceptLoss: 2.7342,
-      interceptText: "Poisson matches LLAL 20k at 16.5k (−18% tokens)",
+      interceptStep: 16.3,
+      interceptLoss: 2.7291,
+      interceptText: "Poisson matches LLAL 20k at 16.3k (−18% tokens)",
       attn31: [2,2, 0,0,0,0,0,0,0,0, 0,2,0,0,1,0,0,0,1, 2,1,1,0,2,2,1,1,1,2,1,2],
       overlap: [78.4,26.6,26.4,26.7,26.6,27.4,27.7,27.1,28.5,28.9,30.4,31.0,31.8,34.3,33.3,34.8,37.6,44.8,51.6,28.7,32.0,29.8,31.5,39.1,28.5,29.7,30.6,32.4,34.7,36.7,31.5],
       stalled: [0.4,0.0,0.0,0.0,0.1,0.1,0.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0],
       norm: [2.83,2.83,2.84,2.84,2.84,2.84,2.84,2.84,2.83,2.82,2.80,2.89,2.89,2.89,2.91,2.91,2.90,2.90,2.85,2.94,2.94,2.95,2.92,2.98,3.02,3.03,3.04,3.05,3.06,3.05,3.06],
-      story: "<strong>LLAL (2.7342 nats, +5% aux-phase step time):</strong> Supervising Block 1 clears parameter stalling (0.1%) and concentrates attention onto Blocks 1–2, yet leaves Blocks 3–10 attention-inactive (16 / 31) and crowds out expert utility in Blocks 2–10 (22 / 31 active expert layers)."
+      story: "<strong>LLAL (2.7291 nats, +5% aux-phase step time):</strong> Supervising Block 1 clears parameter stalling (0.1%) and concentrates attention onto Blocks 1–2, yet leaves Blocks 3–10 attention-inactive (16 / 31) and crowds out expert utility in Blocks 2–10 (22 / 31 active expert layers)."
     },
     poschannel: {
       label: "PosChannel",
       fullLabel: "PosChannel (B0–19)",
-      losses5to20: [3.0293, 2.8531, 2.7747, 2.7250],
+      losses4to20: [3.0922, 2.9669, 2.9267, 2.8956, 2.8678, 2.8264, 2.8088, 2.7945, 2.7806, 2.7574, 2.7449, 2.7364, 2.7271, 2.7197],
       attnActive: 18,
       expActive: 31,
-      interceptStep: 17.4,
-      interceptLoss: 2.7250,
-      interceptText: "Poisson matches PosChannel 20k at 17.4k (−13% tokens)",
+      interceptStep: 17.1,
+      interceptLoss: 2.7197,
+      interceptText: "Poisson matches PosChannel 20k at 17.1k (−14% tokens)",
       attn31: [0,0, 1,1,1,1,0,0,1,2, 1,2,2,1,2,0,1,2,2, 0,0,0,0,0,1,0,0,0,1,1,1],
       overlap: [94.0,76.6,64.9,65.0,60.8,41.3,50.7,63.9,71.8,30.6,38.8,29.6,35.9,42.1,30.6,31.7,39.5,34.7,29.8,32.4,33.9,34.5,32.4,32.7,31.6,29.7,29.3,29.1,29.8,29.8,33.8],
       stalled: [68.8,30.0,8.6,9.3,5.6,0.4,0.5,1.2,2.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,4.8],
       norm: [1.55,1.91,2.29,2.23,2.30,2.68,2.64,2.58,2.45,2.95,2.93,2.94,2.97,2.97,2.98,2.98,2.99,2.97,2.99,3.00,3.00,3.01,3.01,3.00,3.01,3.01,3.00,3.01,3.00,2.98,2.79],
-      story: "<strong>PosChannel (2.7250 nats):</strong> Adding unstructured positional offsets in Blocks 0–19 wakes middle Blocks 3–19, but leaves Blocks 1–2 below threshold (68.8% Block-1 stalling) and starves uninitialized deep Blocks 20–31 (only 4 / 12 active)."
+      story: "<strong>PosChannel (2.7197 nats):</strong> Adding unstructured positional offsets in Blocks 0–19 wakes middle Blocks 3–19, but leaves Blocks 1–2 below threshold (68.8% Block-1 stalling) and starves uninitialized deep Blocks 20–31 (only 4 / 12 active)."
     },
     poisson: {
       label: "Poisson Init",
       fullLabel: "Poisson Init (ours)",
-      losses5to20: [3.0000, 2.8278, 2.7491, 2.7001],
+      losses4to20: [3.0620, 2.9394, 2.8994, 2.8691, 2.8419, 2.8014, 2.7842, 2.7702, 2.7556, 2.7328, 2.7207, 2.7118, 2.7029, 2.6953],
       attnActive: 31,
       expActive: 31,
       interceptStep: 12.3,
-      interceptLoss: 2.7863,
+      interceptLoss: 2.7804,
       interceptText: "Poisson matches Base 20k at 12.3k (−39% tokens)",
       attn31: [1,1, 1,1,1,1,1,1,1,1, 1,1,1,1,1,2,1,1,1, 2,1,1,1,1,1,1,1,1,1,1,1],
       overlap: [76.2,68.0,62.6,62.3,37.4,34.5,37.4,40.8,37.7,33.9,37.2,34.2,32.5,29.2,27.0,33.5,31.2,34.9,32.0,33.8,35.8,35.1,34.6,30.4,30.9,32.0,28.7,32.7,28.5,28.7,31.5],
       stalled: [22.4,4.0,0.9,0.6,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.2,6.0],
       norm: [2.02,2.34,2.55,2.55,2.80,2.82,2.84,2.86,2.87,2.85,2.84,2.86,2.90,2.89,2.91,2.96,2.96,2.97,2.97,2.99,3.01,3.02,3.02,3.02,3.02,3.03,3.02,3.02,3.03,3.02,2.91],
-      story: "<strong>Poisson Init (2.7001 nats, 39% fewer tokens than Base):</strong> Initializing multi-scale Poisson windows with variance-matched output projections across all 32 blocks keeps all 31 attention layers and all 31 routed-expert layers active within ~1% step-time overhead."
+      story: "<strong>Poisson Init (2.6953 nats, 39% fewer tokens than Base):</strong> Initializing multi-scale Poisson windows with variance-matched output projections across all 32 blocks keeps all 31 attention layers and all 31 routed-expert layers active within ~1% step-time overhead."
     }
   };
 
@@ -843,7 +844,7 @@
       btn.setAttribute("aria-pressed", key === state.selectedMethod ? "true" : "false");
       btn.setAttribute(
         "aria-label",
-        `${m.label}: ${m.attnActive} of 31 attention layers active, 20k validation loss ${m.losses5to20[3].toFixed(4)} nats`
+        `${m.label}: ${m.attnActive} of 31 attention layers active, 20k validation loss ${m.losses4to20[m.losses4to20.length - 1].toFixed(4)} nats`
       );
 
       const nameSpan = document.createElement("span");
@@ -893,8 +894,8 @@
     const narrow = w < 520;
     const left = 35, right = w - (narrow ? 14 : 82);
     const top = narrow ? 38 : 13, bottom = h - 46;
-    const x = step => left + (step - 5) * (right - left) / 15;
-    const y = loss => top + (3.10 - loss) * (bottom - top) / 0.42;
+    const x = step => left + (step - 4) * (right - left) / 16;
+    const y = loss => top + (3.16 - loss) * (bottom - top) / 0.48;
     const selected = state.selectedMethod;
     const match = EMPIRICAL_5B[selected];
     const series = [
@@ -919,17 +920,18 @@
     }
     const mx = x(match.interceptStep), my = y(match.interceptLoss);
     // Keep the reported crossing legible when it is close to a regular tick.
-    for (const tick of STEPS_K) {
+    for (const tick of LOSS_TICKS) {
       if (Math.abs(x(tick) - mx) >= 32) label(ctx, tick + "k", x(tick), bottom + 16, pal.muted, "center");
     }
     label(ctx, narrow ? "Training steps" : "Training steps · 0.26M tokens per step",
       (left + right) / 2, h - 9, pal.muted, "center", 12);
 
-    const checkpoints = key => EMPIRICAL_5B[key].losses5to20.map((loss, i) => [x(STEPS_K[i]), y(loss)]);
+    const checkpoints = key => EMPIRICAL_5B[key].losses4to20.map((loss, i) => [x(STEPS_K[i]), y(loss)]);
+    const tickSet = new Set(LOSS_TICKS);
     for (const key of others) {
       if (key !== selected) stroke(ctx, checkpoints(key), pal.faint, pal.faintWidth);
     }
-    // The reported match is measured separately from the four checkpoint samples.
+    // The reported match is measured separately from the checkpoint ticks.
     // Label its step on the axis without implying an interpolated loss.
     stroke(ctx, [[mx, bottom + 3], [mx, my], [right, my]], pal.reference, 0.95, [2, 3]);
     label(ctx, match.interceptStep + "k", mx, bottom + 16, pal.accent, "center", 11.5, 600);
@@ -937,7 +939,9 @@
     for (const s of series) {
       const points = checkpoints(s.key);
       stroke(ctx, points, s.color, s.width);
-      for (const [px, py] of points) dot(ctx, px, py, s.key === "poisson" ? 2.4 : 2, s.color);
+      points.forEach(([px, py], idx) => {
+        if (tickSet.has(STEPS_K[idx])) dot(ctx, px, py, s.key === "poisson" ? 2.4 : 2, s.color);
+      });
       if (!narrow) {
         const last = points[points.length - 1];
         const ly = Math.max(previousY + 15, last[1]);
