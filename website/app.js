@@ -818,11 +818,12 @@
       cap.innerHTML =
         `<strong>Aligned Poisson vs. shifted Cauchy (h = ${hIdx}, P = ${P}):</strong> On this head, ${cmpNote}, while both initializations reach similar 6k validation loss (2.9394 vs. 2.9382).`;
     } else {
+      const planeTag = P === 16 ? "" : `, P = ${P}`;
       const varNote = cur.varRaw > 1.0
-        ? `multiplying <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em>,${hIdx}</sub> by &gamma;<sub>${hIdx}</sub> = ${cur.gamma.toFixed(3)} neutralizes the ${cur.varRaw.toFixed(1)}&times; unscaled variance spike to 1.00&times;.`
-        : `wide pooling (<em>N</em><sub>${hIdx}</sub> = ${cur.nEff.toFixed(0)} &ge; <em>N</em><sub>u</sub>) leaves <span style="text-decoration:overline;"><em>W</em></span><sub><em>o</em>,${hIdx}</sub> unscaled (&gamma;<sub>${hIdx}</sub> = 1.000).`;
+        ? `while scaling <em>W</em><sub><em>o</em></sub> by &gamma; = ${cur.gamma.toFixed(3)} brings its ${cur.varRaw.toFixed(1)}&times; initial variance back to 1.00&times;.`
+        : `and its wide window (<em>N</em> = ${cur.nEff.toFixed(0)} &ge; <em>N</em><sub>u</sub>) needs no output rescaling (&gamma; = 1.000).`;
       cap.innerHTML =
-        `At h = ${hIdx} (&tau;<sub>${hIdx}</sub> = ${tauStr}, P = ${P}, &alpha; = 2.0), aligned Poisson damping matches its continuous target within TV = ${cur.tv.toFixed(2)}, while ${varNote}`;
+        `Head ${hIdx} (&tau; = ${tauStr}${planeTag}) matches its continuous Poisson target within TV = ${cur.tv.toFixed(2)}, ${varNote}`;
     }
   }
 

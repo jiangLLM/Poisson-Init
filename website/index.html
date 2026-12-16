@@ -78,7 +78,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
         onerror="this.onerror=null;this.href='https://unpkg.com/katex@0.16.11/dist/katex.min.css';">
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body data-paper="Poisson Init">
   <a href="#main-content" class="skip-link">Skip to article</a>
@@ -275,7 +275,7 @@
         <div class="viz-question"><span class="fig-num">Figure 2.</span> The step-zero kernel and output rescaling</div>
         <div class="viz-sub">Computed in your browser from Algorithm 1 (\(H = 16, \theta_{\mathrm{base}} = 10^4, T = 4096\)).</div>
         <div class="viz-legend">
-          <span class="viz-legend-item"><span class="viz-swatch poisson" aria-hidden="true"></span><span>Realized \(P\)-plane RoPE \(p_h(\Delta)\)</span></span>
+          <span class="viz-legend-item"><span class="viz-swatch poisson" aria-hidden="true"></span><span>Realized RoPE \(p_h(\Delta)\)</span></span>
           <span class="viz-legend-item"><span class="viz-swatch target" aria-hidden="true"></span><span>Continuous target \(\kappa_h(\Delta)\)</span></span>
           <span class="viz-legend-item"><span class="viz-swatch reference" aria-hidden="true"></span><span>Target scale \(\tau_h\)</span></span>
           <span class="viz-legend-item" id="cauchyLeg" style="display:none;"><span class="viz-swatch overlay" aria-hidden="true"></span><span>Shifted Cauchy (\(\Delta = \tau_h\))</span></span>
@@ -285,26 +285,31 @@
           <canvas id="varianceCanvas" class="viz-canvas" role="img" aria-label="Per-head unscaled residual variance spike versus gamma_h rescaled variance across 16 heads"></canvas>
         </div>
         <p class="viz-caption" id="kernelCaption">
-          At <strong>h = 0 (&tau;<sub>0</sub> = 1.00, P = 16, &alpha; = 2.0)</strong>, aligned Poisson damping matches its continuous target within <strong>TV = 0.10</strong> (1.1%&ndash;4.3% on all \(h \ge 1\)), while multiplying \(\bar{W}_{o,0}\) by <strong>&gamma;<sub>0</sub> = 0.093</strong> neutralizes the <strong>116.4&times;</strong> unscaled variance spike to <strong>1.00&times;</strong>.
+          Head <strong>0 (&tau; = 1.00)</strong> matches its continuous Poisson target within <strong>TV = 0.10</strong>, while scaling \(W_o\) by <strong>&gamma; = 0.093</strong> brings its <strong>116.4&times;</strong> initial variance back to <strong>1.00&times;</strong>.
         </p>
-        <div class="viz-controls-grid">
-          <div class="slider-inline">
+        <div class="viz-controls viz-controls-primary">
+          <div class="slider-inline slider-head-primary">
             <label for="kHeadSlider">Head</label>
             <input id="kHeadSlider" type="range" min="0" max="15" step="1" value="0">
             <span class="val" id="kHeadVal">h = 0</span>
           </div>
-          <div class="slider-inline">
-            <label for="kPlaneSlider">Planes</label>
-            <input id="kPlaneSlider" type="range" min="0" max="5" step="1" value="2">
-            <span class="val" id="kPlaneVal">P = 16</span>
-          </div>
-          <div class="slider-inline">
-            <label for="kAlphaSlider">Exponent</label>
-            <input id="kAlphaSlider" type="range" min="0.60" max="3.40" step="0.10" value="2.00">
-            <span class="val" id="kAlphaVal">&alpha; = 2.0</span>
-          </div>
-          <button type="button" class="pill-toggle" id="cauchyToggle" aria-pressed="false">Compare shifted Cauchy</button>
         </div>
+        <details class="viz-advanced">
+          <summary>Explore rotary planes (P), exponent (&alpha;), and shifted Cauchy</summary>
+          <div class="viz-controls-grid viz-controls-advanced">
+            <div class="slider-inline">
+              <label for="kPlaneSlider">Planes</label>
+              <input id="kPlaneSlider" type="range" min="0" max="5" step="1" value="2">
+              <span class="val" id="kPlaneVal">P = 16</span>
+            </div>
+            <div class="slider-inline">
+              <label for="kAlphaSlider">Exponent</label>
+              <input id="kAlphaSlider" type="range" min="0.60" max="3.40" step="0.10" value="2.00">
+              <span class="val" id="kAlphaVal">&alpha; = 2.0</span>
+            </div>
+            <button type="button" class="pill-toggle" id="cauchyToggle" aria-pressed="false">Compare shifted Cauchy</button>
+          </div>
+        </details>
       </figure>
 
       <!-- ==================================================================
@@ -525,7 +530,7 @@
         </div>
 <pre><code id="codeCore" data-lang="python">from poisson_init import apply_poisson_init
 
-# 1. Apply to every attention block (0..L-1), after wo.weight has its usual init:
+# 1. Apply to every attention block (0..L-1) after wo.weight gets its final init (e.g., post_init()):
 attn.q_pos_bias, attn.k_pos_bias, _ = apply_poisson_init(
     attn.wo.weight,
     n_heads=16,
@@ -535,7 +540,7 @@ attn.q_pos_bias, attn.k_pos_bias, _ = apply_poisson_init(
     rope_theta=10000.0,
 )
 
-# 2. No weight decay on q_pos_bias [H, d_rope] and k_pos_bias [d_rope]; 1x LR:
+# 2. Exclude q_pos_bias [H, d_rope] and k_pos_bias [d_rope] from weight decay (1x LR; keep in float32 to avoid BF16 underflow):
 #    is_no_decay = p.ndim &lt; 2 or "pos_bias" in name or getattr(p, "_no_weight_decay", False)
 
 # 3. In forward(), add the biases in fp32 right before your RoPE:
@@ -573,11 +578,6 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
     return qp, kp</code></pre>
         </div>
       </details>
-
-      <div class="callout">
-        <span class="callout-title">Checklist</span>
-        Apply <code>apply_poisson_init</code> to every attention block (<code>0..L-1</code>) after <code>wo.weight</code> receives its final standard random initialization (for example after <code>post_init()</code>). Exclude 2D <code>q_pos_bias</code> and 1D <code>k_pos_bias</code> from weight decay at the standard <code>1x</code> learning rate, and keep both biases in <code>float32</code> so small updates around \(a \approx 3.36\) do not underflow BF16 precision.
-      </div>
     </article>
     </main>
   </div>
@@ -615,7 +615,7 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
   </footer>
 
   <!-- First-party interactive script loads first -->
-  <script defer src="app.js?v=10"></script>
+  <script defer src="app.js?v=11"></script>
   <script defer src="/analytics.js?v=20261213"></script>
   <script defer src="https://cloud.umami.is/script.js" data-website-id="6f28a3b5-c6e0-413b-9504-a6d3bce6584e" data-domains="jiangwu.io,www.jiangwu.io"></script>
   <script>
