@@ -40,16 +40,6 @@ flowchart LR
     E --> Y[Next-token prediction]
 ```
 
-## Acknowledgment
-
-We thank UC Irvine, Google DeepMind, and Oracle for their support.
-
-<p align="center">
-  <a href="https://uci.edu/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/uci-light.png"><img src="assets/logos/uci.png" alt="University of California, Irvine" width="150" hspace="20" align="middle"></picture></a>
-  <a href="https://deepmind.google/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/google-deepmind-wordmark-light.svg"><img src="assets/logos/google-deepmind-color.png" alt="Google DeepMind" width="216" hspace="20" align="middle"></picture></a>
-  <a href="https://www.oracle.com/"><img src="assets/logos/oracle.svg" alt="Oracle" width="190" hspace="20" align="middle"></a>
-</p>
-
 ## What's included
 
 - A standalone `poisson_init` module for MHA, GQA, MLA, and partial RoPE.
@@ -88,6 +78,18 @@ On a 5B sparse MoE model trained for 20k steps (5.2B tokens):
 See the [full results](docs/results.md) for comparisons and figures, and the
 [paper](https://arxiv.org/abs/2612.12933) for analysis.
 
+## Acknowledgment
+
+We thank UC Irvine, Google DeepMind, and Oracle for the computational resources that made these experiments possible.
+
+<p align="center">
+  <a href="https://uci.edu/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/uci-light.png"><img src="assets/logos/uci.png" alt="University of California, Irvine" width="150" hspace="20" align="middle"></picture></a>
+  <a href="https://deepmind.google/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logos/google-deepmind-wordmark-light.svg"><img src="assets/logos/google-deepmind-color.png" alt="Google DeepMind" width="216" hspace="20" align="middle"></picture></a>
+  <a href="https://www.oracle.com/"><img src="assets/logos/oracle.svg" alt="Oracle" width="190" hspace="20" align="middle"></a>
+</p>
+
+We thank [Larry Dial and the Marin community](https://github.com/marin-community/marin/issues/8818) and the [LLAL authors](https://alltoall.notion.site/save-lower-layer-moe-experts-llal) for their detailed analyses, which helped us understand similar behavior in our own experiments.
+
 ## Citation
 
 [Download BibTeX](CITATION.bib) · [Paper](https://arxiv.org/abs/2612.12933)
@@ -106,5 +108,3 @@ See the [full results](docs/results.md) for comparisons and figures, and the
 ```
 
 > Released under the [MIT License](LICENSE).
->
-> We thank [Larry Dial and the Marin community](https://github.com/marin-community/marin/issues/8818) and the [LLAL authors](https://alltoall.notion.site/save-lower-layer-moe-experts-llal) for their detailed analyses, which helped us understand similar behavior in our own experiments.
