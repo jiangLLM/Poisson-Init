@@ -266,6 +266,12 @@ class TrainConfig:
     keep_ckpts: int = 2
     ckpt_mirror: str = ""
     ckpt_mirror_every: int = 5_000
+    hf_source_repo: str = ""
+    hf_source_prefix: str = ""
+    hf_sync_repo: str = ""
+    hf_sync_prefix: str = "resume90k"
+    hf_repo_type: str = "dataset"
+    hf_sync_every: int = 5_000
     snapshot_steps: str = "500,1000,2000,4000,6000,10000,15000,20000"
 
     def __post_init__(self) -> None:
@@ -352,6 +358,7 @@ class TrainConfig:
             "mask_every",
             "ckpt_every",
             "ckpt_mirror_every",
+            "hf_sync_every",
         ):
             val = getattr(self, interval_name)
             if val < 1:
@@ -360,6 +367,8 @@ class TrainConfig:
             raise ValueError(f"unknown moe_impl {self.moe_impl!r}; choose from 'auto', 'grouped', or 'loop'")
         if self.param_dtype not in ("auto", "bf16", "fp32"):
             raise ValueError(f"unknown param_dtype {self.param_dtype!r}; choose from 'auto', 'bf16', or 'fp32'")
+        if self.hf_repo_type not in ("dataset", "model"):
+            raise ValueError(f"unknown hf_repo_type {self.hf_repo_type!r}; choose from 'dataset' or 'model'")
         if self.method not in METHODS:
             raise ValueError(f"unknown method {self.method!r}; choose from {sorted(METHODS)}")
         for name in ("snapshot_steps", "mask_steps"):
@@ -454,6 +463,12 @@ _FIELD_HELP: dict[str, str] = {
     "pos_bias_init": "Pre-rotation RoPE bias initializer: poisson | cauchy | offsets | ladder | random",
     "wo_isometric": "Apply variance-preserving per-head W_o rescaling gamma_h (Algorithm 1)",
     "local_zero_out": "Zero initialized heads' W_o slices at step 0 (ablation control)",
+    "hf_source_repo": "Optional HuggingFace repo holding initial 20k FSDP2 checkpoints to resume from",
+    "hf_source_prefix": "Optional source run directory prefix inside --hf-source-repo",
+    "hf_sync_repo": "Optional HuggingFace repo for periodic Spot-safe checkpoint and telemetry uploads",
+    "hf_sync_prefix": "Subdirectory prefix inside --hf-sync-repo (default: resume90k)",
+    "hf_repo_type": "HuggingFace repository type for source/sync repos: dataset | model (default: dataset)",
+    "hf_sync_every": "Step interval for uploading rolling checkpoints to --hf-sync-repo (default: 5000)",
 }
 
 
