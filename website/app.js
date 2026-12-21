@@ -25,7 +25,7 @@
       overlap: [93.4,90.7,92.2,92.4,83.6,81.5,82.5,83.2,84.0,85.7,86.8,88.1,89.9,91.8,88.6,90.4,89.6,79.1,59.6,30.9,32.3,30.5,35.7,45.8,30.3,33.2,33.1,35.3,41.9,43.2,35.9],
       stalled: [89.2,86.5,85.0,85.8,80.7,76.9,77.3,76.5,77.7,78.6,77.8,77.6,77.9,78.3,65.7,68.0,68.1,49.9,34.9,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1],
       norm: [1.23,1.32,1.34,1.29,1.36,1.33,1.30,1.31,1.24,1.22,1.21,1.21,1.13,1.12,1.28,1.22,0.95,1.07,1.27,2.94,2.93,2.97,2.95,2.96,3.02,3.04,3.05,3.07,3.08,3.10,3.10],
-      story: "<strong>Base (2.7804 nats):</strong> Deeper layers escape the positional saddle point first and capture local context, leaving 16 of 19 shallow-to-middle attention blocks inactive (14 / 31 active overall) and 45.6% of routed-expert parameters stalled."
+      story: "With <strong>Base</strong>, attention is inactive in 16 of the first 19 MoE blocks. Most active layers are near the end of the network."
     },
     shortconv: {
       label: "ShortConv",
@@ -40,7 +40,7 @@
       overlap: [64.0,59.8,66.1,62.5,60.3,61.7,50.9,44.8,40.2,34.8,34.1,33.7,31.0,31.5,31.0,32.5,32.0,32.0,32.0,29.7,34.6,29.3,36.0,44.5,27.4,29.1,33.3,31.2,36.2,39.6,34.5],
       stalled: [30.8,14.9,19.3,13.5,8.1,8.3,2.1,0.7,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.3],
       norm: [1.88,2.05,1.99,2.08,2.20,2.20,2.45,2.65,2.70,2.85,2.82,2.85,2.86,2.86,2.88,2.89,2.89,2.87,2.83,2.85,2.81,2.90,2.87,2.94,3.02,3.02,3.02,3.06,3.08,3.08,3.08],
-      story: "<strong>ShortConv (2.7469 nats, +4% step time):</strong> Supplying 3-gram convolutions to the MoE input activates all 31 expert layers (3.2% stalled), but bypasses upstream attention and leaves shallow attention largely inactive (15 / 31 active, 18.7% stalled)."
+      story: "<strong>ShortConv</strong> keeps experts active in every MoE block, but attention is active in only 15. Each step takes 4% longer than the baseline."
     },
     llal: {
       label: "LLAL",
@@ -55,7 +55,7 @@
       overlap: [78.4,26.6,26.4,26.7,26.6,27.4,27.7,27.1,28.5,28.9,30.4,31.0,31.8,34.3,33.3,34.8,37.6,44.8,51.6,28.7,32.0,29.8,31.5,39.1,28.5,29.7,30.6,32.4,34.7,36.7,31.5],
       stalled: [0.4,0.0,0.0,0.0,0.1,0.1,0.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0],
       norm: [2.83,2.83,2.84,2.84,2.84,2.84,2.84,2.84,2.83,2.82,2.80,2.89,2.89,2.89,2.91,2.91,2.90,2.90,2.85,2.94,2.94,2.95,2.92,2.98,3.02,3.03,3.04,3.05,3.06,3.05,3.06],
-      story: "<strong>LLAL (2.7291 nats, +5% aux-phase step time):</strong> Supervising Block 1 clears parameter stalling (0.1%) and concentrates attention onto Blocks 1–2, yet leaves Blocks 3–10 attention-inactive (16 / 31) and crowds out expert utility in Blocks 2–10 (22 / 31 active expert layers)."
+      story: "With <strong>LLAL</strong>, attention is active in blocks 1 and 2 but inactive in blocks 3–10. Steps take 5% longer while the auxiliary loss is in use."
     },
     poschannel: {
       label: "PosChannel",
@@ -70,7 +70,7 @@
       overlap: [94.0,76.6,64.9,65.0,60.8,41.3,50.7,63.9,71.8,30.6,38.8,29.6,35.9,42.1,30.6,31.7,39.5,34.7,29.8,32.4,33.9,34.5,32.4,32.7,31.6,29.7,29.3,29.1,29.8,29.8,33.8],
       stalled: [68.8,30.0,8.6,9.3,5.6,0.4,0.5,1.2,2.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,4.8],
       norm: [1.55,1.91,2.29,2.23,2.30,2.68,2.64,2.58,2.45,2.95,2.93,2.94,2.97,2.97,2.98,2.98,2.99,2.97,2.99,3.00,3.00,3.01,3.01,3.00,3.01,3.01,3.00,3.01,3.00,2.98,2.79],
-      story: "<strong>PosChannel (2.7197 nats):</strong> Adding unstructured positional offsets in Blocks 0–19 wakes middle Blocks 3–19, but leaves Blocks 1–2 below threshold (68.8% Block-1 stalling) and starves uninitialized deep Blocks 20–31 (only 4 / 12 active)."
+      story: "With <strong>PosChannel</strong>, most active attention layers fall between blocks 3 and 19. Only 4 of the last 12 are active."
     },
     poisson: {
       label: "Poisson Init",
@@ -85,7 +85,7 @@
       overlap: [76.2,68.0,62.6,62.3,37.4,34.5,37.4,40.8,37.7,33.9,37.2,34.2,32.5,29.2,27.0,33.5,31.2,34.9,32.0,33.8,35.8,35.1,34.6,30.4,30.9,32.0,28.7,32.7,28.5,28.7,31.5],
       stalled: [22.4,4.0,0.9,0.6,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.2,6.0],
       norm: [2.02,2.34,2.55,2.55,2.80,2.82,2.84,2.86,2.87,2.85,2.84,2.86,2.90,2.89,2.91,2.96,2.96,2.97,2.97,2.99,3.01,3.02,3.02,3.02,3.02,3.03,3.02,3.02,3.03,3.02,2.91],
-      story: "<strong>Poisson Init (2.6953 nats, 39% fewer tokens than Base):</strong> Initializing multi-scale Poisson windows with variance-matched output projections across all 32 blocks keeps all 31 attention layers and all 31 routed-expert layers active within ~1% step-time overhead."
+      story: "<strong>Poisson Init</strong> is the only method we tested that keeps both attention and routed experts active in all 31 MoE blocks."
     }
   };
 
@@ -441,17 +441,13 @@
     }
 
     const left = makeBoard(), middle = makeBoard(), right = makeBoard();
-    const count = document.getElementById("overviewCount");
     const modeNote = document.getElementById("overviewNote");
     function updateHead() {
       const h = slider.valueAsNumber;
       middle(h);
-      const windowSize = usePoisson ? heads[h].empMed + 1 : heads[h].probs.length / 2;
-      const n = windowSize.toLocaleString("en-US");
-      count.textContent = n;
       slider.style.setProperty("--progress", h / (heads.length - 1) * 100 + "%");
       const share = (usePoisson ? kernels[h] : uniform).share;
-      slider.setAttribute("aria-valuetext", `Head ${h}. The last two of 16 tokens receive ${share}. The last ${n} of 4,096 tokens receive at least half the attention.`);
+      slider.setAttribute("aria-valuetext", `Head ${h}. Token ${T} gives ${share} of its attention to the last two tokens.`);
     }
     function compare(poisson) {
       usePoisson = poisson;
@@ -602,13 +598,13 @@
 
   const STARVE_CAPTIONS = {
     none:
-      "Under <strong>Base</strong> (standard RoPE), shallow blocks route mostly by token identity (87.9% same-token top-8 overlap across B1&ndash;17), 89.2% of Block-1 expert parameters are stalled below <em>&epsilon;</em>, and shallow expert norms shrink. With <strong>Poisson Init</strong>, overlap drops to 42.1%, mean expert stalling falls from 45.6% to 1.1%, and expert norms keep growing at every depth.",
+      "<strong>Poisson Init</strong> cuts same-token routing overlap from 87.9% to 42.1% in blocks 1–17. Across all 31 MoE blocks, the share of stalled expert parameters falls from 45.6% to 1.1%.",
     shortconv:
-      "<strong>ShortConv</strong> feeds causal 3-gram convolutions directly into the MoE input, which clears routed-expert stalling (3.2% mean) and restores expert norms across depth. Because this local pathway bypasses attention, however, shallow attention remains largely unused (15 / 31 active attention layers in Section 4).",
+      "<strong>ShortConv</strong> gives experts local context through a 3-gram convolution. The share of stalled expert parameters drops to 3.2% overall but stays at 30.8% in block 1.",
     llal:
-      "<strong>LLAL</strong> supervises Block 1 with a temporary auxiliary loss, clearing parameter stalling (0.1%) and restoring flat expert norms across all blocks. Yet those healthy norms hide severe capacity crowding near the supervision point: Block 1 absorbs disproportionate utility while Blocks 2&ndash;10 lose expert contribution, dropping active expert layers from 28 / 31 down to 22 / 31 (Section 4).",
+      "<strong>LLAL</strong> reduces expert stalling to 0.1% overall. Routing overlap drops sharply after block 1, where the auxiliary loss is applied.",
     poschannel:
-      "<strong>PosChannel</strong> adds a learnable token-shared input vector in Blocks 0&ndash;19. This wakes middle blocks B3&ndash;19, but leaves Block 1 heavily stalled (68.8%) and starves uninitialized deep attention in Blocks 20&ndash;31, capping active attention at 18 / 31 layers (Section 4)."
+      "With <strong>PosChannel</strong>, 68.8% of expert parameters stall in block 1. That share falls below 10% by block 3."
   };
 
   function depthLayout(w) {
@@ -644,9 +640,9 @@
       document.getElementById("starveOverlayName").textContent = EMPIRICAL_5B[ov].fullLabel;
     }
     const caption = document.getElementById("starveCaption");
-    if (caption.dataset.overlay !== ov) {
+    if (caption.dataset.currentOverlay !== ov) {
       caption.innerHTML = STARVE_CAPTIONS[ov];
-      caption.dataset.overlay = ov;
+      caption.dataset.currentOverlay = ov;
     }
 
     panels.forEach((panel, i) => {
@@ -806,24 +802,21 @@
     const tauStr = cur.tau < 10 ? cur.tau.toFixed(2) : cur.tau.toFixed(0);
     if (alpha <= 1.0) {
       cap.innerHTML =
-        `<strong>Sub-critical &alpha; = ${alpha.toFixed(1)} &le; 1:</strong> The continuous integral diverges with sequence length <em>T</em>, so local focus fades into the prefix tail (empirical median jumps to ${cur.empMed} tokens vs. target &tau;<sub>${hIdx}</sub> = ${tauStr}).`;
+        `At &alpha; = ${alpha.toFixed(1)}, the continuous kernel has infinite mass over an unbounded context. In this ${T.toLocaleString("en-US")}-token example, the median distance is ${cur.empMed.toLocaleString("en-US")} tokens back.`;
     } else if (alpha !== 2) {
-      const drift = alpha < 2.0 ? "leaks past" : "contracts inside";
+      const side = alpha < 2.0 ? "beyond" : "within";
       cap.innerHTML =
-        `<strong>Off-critical &alpha; = ${alpha.toFixed(1)} &ne; 2:</strong> Probability mass ${drift} &tau;<sub>${hIdx}</sub> = ${tauStr} (empirical median shifts to ${cur.empMed} tokens). Only &alpha; = 2 splits half-plane mass evenly at &tau;<sub><em>h</em></sub>.`;
+        `At &alpha; = ${alpha.toFixed(1)}, more than half the mass of the untruncated continuous kernel falls ${side} &tau;<sub>${hIdx}</sub> = ${tauStr}. The median distance here is ${cur.empMed.toLocaleString("en-US")} tokens back.`;
     } else if (cauchy) {
-      const cmpNote = cauchy.tv > cur.tv + 0.01
-        ? `centering a narrow Cauchy peak at &Delta; = &tau;<sub><em>h</em></sub> suffers finite-RoPE high-frequency truncation (TV = ${cauchy.tv.toFixed(2)} vs. ${cur.tv.toFixed(2)} for aligned Poisson)`
-        : `once &tau;<sub><em>h</em></sub> / &pi; &gg; 1, high-frequency truncation fades and both kernels track their continuous targets closely (TV = ${cauchy.tv.toFixed(2)} vs. ${cur.tv.toFixed(2)} for aligned Poisson)`;
       cap.innerHTML =
-        `<strong>Aligned Poisson vs. shifted Cauchy (h = ${hIdx}, P = ${P}):</strong> On this head, ${cmpNote}, while both initializations reach similar 6k validation loss (2.9394 vs. 2.9382).`;
+        `For head ${hIdx} (P = ${P}), the total variation distance to each sampled target is ${cur.tv.toFixed(2)} for Poisson Init and ${cauchy.tv.toFixed(2)} for shifted Cauchy. In our training runs, their validation losses at step 6,000 were 2.9394 and 2.9382 nats, respectively.`;
     } else {
-      const planeTag = P === 16 ? "" : `, P = ${P}`;
+      const planeTag = P === 16 ? "" : ` (P = ${P})`;
       const varNote = cur.varRaw > 1.0
-        ? `while scaling <em>W</em><sub><em>o</em></sub> by &gamma; = ${cur.gamma.toFixed(3)} brings its ${cur.varRaw.toFixed(1)}&times; initial variance back to 1.00&times;.`
-        : `and its wide window (<em>N</em> = ${cur.nEff.toFixed(0)} &ge; <em>N</em><sub>u</sub>) needs no output rescaling (&gamma; = 1.000).`;
+        ? `Scaling <em>W</em><sub><em>o</em></sub> by ${cur.gamma.toFixed(3)} brings the estimated variance from ${cur.varRaw.toFixed(1)}&times; to 1.00&times; the uniform reference.`
+        : `This head needs no rescaling because its estimated variance is already at or below the uniform reference.`;
       cap.innerHTML =
-        `Head ${hIdx} (&tau; = ${tauStr}${planeTag}) matches its continuous Poisson target within TV = ${cur.tv.toFixed(2)}, ${varNote}`;
+        `For head ${hIdx}${planeTag}, the total variation distance to the sampled target is ${cur.tv.toFixed(2)}. ${varNote}`;
     }
   }
 

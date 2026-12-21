@@ -1237,7 +1237,9 @@ table.glance tr.ours td:first-child { background: var(--surface-bg); color: var(
 .paper { margin: 0 auto; position: relative; width: min(1120px,calc(100% - 56px)); max-width: none; padding-top: 48px; }
 #themeToggle { position: absolute; top: 24px; right: 0; }
 .paper h1 { font: 700 clamp(46px,5.6vw,72px)/1.06 var(--display); margin: 0 auto 15px; text-align: center; letter-spacing: -.052em; }
-.standfirst { font: 400 clamp(18px,1.85vw,25px)/1.36 var(--display); text-align: center; color: var(--muted-color); margin: 0 auto; text-wrap: balance; letter-spacing: -.025em; }
+.standfirst { font: 400 clamp(18px,1.7vw,22px)/1.45 var(--display); text-align: center; color: var(--muted-color); margin: 0 auto; text-wrap: balance; letter-spacing: -.015em; }
+.standfirst span { display: block; color: var(--text-color); }
+.standfirst a { font-weight: 600; white-space: nowrap; }
 .opening { margin: 24px auto 0; }
 #boards { display: grid; grid-template-columns: repeat(3,1fr); gap: 2%; align-items: end; width: 100%; }
 .board svg { display: block; width: 100%; margin: 0 auto; }
@@ -1342,7 +1344,7 @@ table.glance tr.ours td:first-child { background: var(--surface-bg); color: var(
 #overviewHead:active::-webkit-slider-thumb { cursor: grabbing; }
 #overviewHead:active::-moz-range-thumb { cursor: grabbing; }
 #overviewHead:focus-visible { outline-offset: -5px; border-radius: 9px; }
-.overview-window {
+.overview-share {
   color: var(--muted-color);
   margin: 0;
   text-align: center;
@@ -1350,14 +1352,13 @@ table.glance tr.ours td:first-child { background: var(--surface-bg); color: var(
   font-variant-numeric: tabular-nums;
   text-wrap: balance;
 }
-.overview-window strong { color: var(--text-color); font-weight: 600; white-space: nowrap; }
 @media (max-width: 650px) {
   #boards { grid-template-columns: 26% 48% 26%; }
   .board { min-width: 0; }
   .board-caption { min-height: 36px; }
   .board-caption span:first-child { white-space: nowrap; }
   #overviewHead { height: 44px; }
-  .overview-window { font-size: 13px; min-height: 3em; }
+  .overview-share { font-size: 13px; }
 }
 
-@media (scripting: none) { .head-control, .overview-window, .switch, .instructions, #sweep { display: none; } }
+@media (scripting: none) { .head-control, .overview-share, .switch, .instructions, #sweep { display: none; } }
