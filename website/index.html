@@ -138,8 +138,7 @@
         <li><a href="#sec-pathology" class="active" aria-current="location">1. Stalled experts</a></li>
         <li><a href="#sec-saddle">2. Flat attention</a></li>
         <li><a href="#sec-method">3. Poisson Init</a></li>
-        <li><a href="#sec-results">4. Training results</a></li>
-        <li><a href="#sec-code">5. PyTorch integration</a></li>
+        <li><a href="#sec-code">4. PyTorch integration</a></li>
         <li><a href="#sec-citation">Citation</a></li>
       </ul>
     </nav>
@@ -323,29 +322,9 @@
         </details>
       </figure>
 
-      <!-- ==================================================================
-           4. 5B SPARSE MOE PRETRAINING RESULTS
-           ================================================================== -->
-      <h2 id="sec-results">4. 5B sparse MoE pretraining</h2>
-
-      <p>
-        Our 5B model matched the baseline&rsquo;s 20,000-step validation loss in <strong>12,300 steps</strong> with Poisson Init. Both runs used the same number of tokens per step, and step times were within 1% of each other.
-      </p>
-      <p>
-        We counted an attention layer as active if masking it raised validation loss by at least 0.005 nats. At step 20,000, all 31 MoE blocks met this threshold with Poisson Init, compared with 14 in the baseline.
-        <span class="sn">At step 20,000, 375 of 512 heads were focused (normalized attention entropy below 0.6) with Poisson Init, compared with 220 in the baseline.</span>
-      </p>
-
-      <details class="explain">
-        <summary>Training setup and baseline methods</summary>
-        <p>We trained for 20,000 steps on 5.2B FineWeb-Edu tokens with sequence length 4,096 and AdamW (\(\epsilon=10^{-8}\)). The DeepSeek-V3-style model has 4.89B parameters, 0.24B active per token, 16 MLA heads and 16 rotary planes per block. Block 0 is dense. Blocks 1&ndash;31 each use one shared expert and select 8 of 512 routed experts with auxiliary-loss-free sigmoid routing.</p>
-        <p>Alongside standard pretraining (<strong>Base</strong>), we compare against three representative interventions: causal 3-gram convolutions before the MoE router in Blocks 1&ndash;19 (<strong>ShortConv</strong>), a linearly annealed auxiliary language-modeling loss after Block 1 (<strong>LLAL</strong>), and a learnable token-shared positional vector in Blocks 0&ndash;19 (<strong>PosChannel</strong>).
-        </p>
-      </details>
-
-      <figure class="viz">
+      <figure class="viz" id="sec-results">
         <div class="viz-question"><span class="fig-num">Figure 3.</span> Active attention layers and validation loss</div>
-        <div class="viz-sub">Each square is one MoE block. Blue marks active attention. Dark blue marks a loss increase of at least 0.05 nats. Select a row to compare loss curves.</div>
+        <div class="viz-sub">Each square is a block at step 20,000. Blue means masking attention raises validation loss by at least 0.005 nats. Dark blue marks increases of 0.05 nats or more. Select a row to compare loss curves.</div>
 
         <div class="matrix-rows" id="matrixRows" role="group" aria-label="Per-block active attention across 5 methods"></div>
         <div class="matrix-axis" aria-hidden="true">
@@ -423,7 +402,16 @@
       </div>
 
       <details class="explain">
-        <summary>Earlier checkpoints and stalled parameters</summary>
+        <summary>Training setup and baseline methods</summary>
+        <p>We trained for 20,000 steps on 5.2B FineWeb-Edu tokens with sequence length 4,096 and AdamW (\(\epsilon=10^{-8}\)). The DeepSeek-V3-style model has 4.89B parameters, 0.24B active per token, 16 MLA heads and 16 rotary planes per block. Block 0 is dense. Blocks 1&ndash;31 each use one shared expert and select 8 of 512 routed experts with auxiliary-loss-free sigmoid routing.</p>
+        <p>Poisson Init and the baseline processed the same number of tokens per step. Their step times differed by at most 1%.</p>
+        <p>Alongside standard pretraining (<strong>Base</strong>), we compare against three representative interventions: causal 3-gram convolutions before the MoE router in Blocks 1&ndash;19 (<strong>ShortConv</strong>), a linearly annealed auxiliary language-modeling loss after Block 1 (<strong>LLAL</strong>), and a learnable token-shared positional vector in Blocks 0&ndash;19 (<strong>PosChannel</strong>).
+        </p>
+      </details>
+
+      <details class="explain">
+        <summary>Earlier checkpoints, head focus, and stalled parameters</summary>
+        <p>At step 20,000, 375 of 512 heads were focused (normalized attention entropy below 0.6) with Poisson Init, compared with 220 in the baseline.</p>
         <p class="viz-sub">Validation loss at four earlier checkpoints, in nats.</p>
       <div class="glance-wrap" tabindex="0" role="region" aria-label="Validation loss at intermediate steps">
         <table class="glance">
@@ -523,9 +511,9 @@
       </p>
 
       <!-- ==================================================================
-           5. PYTORCH INTEGRATION
+           4. PYTORCH INTEGRATION
            ================================================================== -->
-      <h2 id="sec-code">5. PyTorch integration</h2>
+      <h2 id="sec-code">4. PyTorch integration</h2>
 
       <p>
         The <a href="https://github.com/jiangLLM/Poisson-Init/blob/main/docs/quickstart.md">PyTorch quickstart</a> covers MHA, GQA and decoupled MLA. Apply the initialization once per attention block. In the forward pass, add the biases immediately before RoPE. Your existing attention kernel stays the same.
@@ -626,7 +614,7 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
   </footer>
 
   <!-- First-party interactive script loads first -->
-  <script defer src="app.js?v=13"></script>
+  <script defer src="app.js?v=14"></script>
   <script defer src="/analytics.js?v=20261213"></script>
   <script defer src="https://cloud.umami.is/script.js" data-website-id="6f28a3b5-c6e0-413b-9504-a6d3bce6584e" data-domains="jiangwu.io,www.jiangwu.io"></script>
   <script>

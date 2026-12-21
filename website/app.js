@@ -1019,8 +1019,8 @@
   }
 
   function initScrollSpy() {
-    const ids = ["sec-pathology", "sec-saddle", "sec-method", "sec-results", "sec-code", "sec-citation"];
     const links = Array.from(document.querySelectorAll("#tocList a"));
+    const ids = links.map(link => link.hash.slice(1));
     function onScroll() {
       const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
       let activeId = ids[0];
