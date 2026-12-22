@@ -230,7 +230,9 @@ def test_all_90k_configs_parse_and_validate_8gpu():
         assert cfg.checkpoint_on_signal is True
         assert cfg.eval_every == 2_500 and cfg.stats_every == 2_500
         assert cfg.hf_sync_every == 2_500
-        assert cfg.verify_20k_loss_tol == pytest.approx(0.01)
+        assert cfg.verify_20k_loss_tol == pytest.approx(0.0)
+        assert cfg.skip_resume_checks is True
+        assert cfg.moe_impl == "grouped" and cfg.param_dtype == "bf16"
         assert cfg.expect_25b_perm is True
 
 
@@ -478,6 +480,25 @@ def test_hf_data_shard_cache_roundtrip(tmp_path, fake_hf):
     assert ok is True
     assert (dst_data / "train_00000.bin").read_bytes() == (src_data / "train_00000.bin").read_bytes()
 
+    # Also test root-level pre-tokenized shard repository (`hf_data_prefix=""`, no READY sentinel).
+    fake_hf.upload_folder(
+        repo_id="user/starve-data",
+        repo_type="dataset",
+        revision="main",
+        folder_path=str(src_data),
+        path_in_repo="",
+    )
+    dst_root = tmp_path / "data_dst_root"
+    ok_root = bootstrap_data_from_hf(
+        data_dir=dst_root,
+        hf_repo="user/starve-data",
+        hf_data_prefix="",
+        min_train_tokens=4000,
+        max_train_tokens=5000,
+    )
+    assert ok_root is True
+    assert (dst_root / "train_00000.bin").read_bytes() == (src_data / "train_00000.bin").read_bytes()
+
 
 def test_downstream_scoring_and_prefix_lesions():
     cfg = parse_train_config(["--model", "tiny", "--method", "poisson"]).model_config
@@ -515,9 +536,19 @@ def test_downstream_scoring_and_prefix_lesions():
 
 
 def test_mithril_worker_and_service_installer_shell_syntax():
-    for rel in ("scripts/mithril_worker.sh", "scripts/install_mithril_service.sh"):
+    for rel in (
+        "scripts/mithril_worker.sh",
+        "scripts/install_mithril_service.sh",
+        "scripts/together_slurm_submit.sh",
+    ):
         script = REPO_ROOT / rel
         chk = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
         assert chk.returncode == 0, f"{rel}: {chk.stderr}"
         hlp = subprocess.run(["bash", str(script), "--help"], capture_output=True, text=True)
         assert hlp.returncode == 0
+    sbatch_chk = subprocess.run(
+        ["bash", "-n", str(REPO_ROOT / "scripts/together_job_90k.sbatch")],
+        capture_output=True,
+        text=True,
+    )
+    assert sbatch_chk.returncode == 0, sbatch_chk.stderr

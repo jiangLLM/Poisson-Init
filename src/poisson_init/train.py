@@ -697,6 +697,8 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
             return summary
         if start == 0:
             stats(0, model, optimizer, None, None)
+        elif cfg.skip_resume_checks and start < cfg.stop_step:
+            log.print(f"skip_resume_checks=True: jumping directly to step {start + 1}")
         else:
             missing = torch.zeros(4, device=device)
             weights = run_dir / "weights" / f"step_{start:07d}.pt"

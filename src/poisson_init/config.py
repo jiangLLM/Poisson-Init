@@ -277,6 +277,7 @@ class TrainConfig:
     mithril_signal_file: str = "/opt/mithril/MITHRIL_SIGNAL.yml"
     verify_20k_loss_tol: float = 0.0
     expect_25b_perm: bool = False
+    skip_resume_checks: bool = False
     snapshot_steps: str = "500,1000,2000,4000,6000,10000,15000,20000"
 
     def __post_init__(self) -> None:
@@ -481,6 +482,7 @@ _FIELD_HELP: dict[str, str] = {
     "mithril_signal_file": "Path to Mithril Spot preemption YAML notice (default: /opt/mithril/MITHRIL_SIGNAL.yml)",
     "verify_20k_loss_tol": "If > 0, assert resumed step-20k 5B validation loss matches Table 1 within tolerance",
     "expect_25b_perm": "Require 25B-token FineWeb-Edu shard window (~24.5B-27.5B tokens) for permutation parity",
+    "skip_resume_checks": "Skip startup stats/eval/snapshot backfill checks when resuming before stop_step",
 }
 
 

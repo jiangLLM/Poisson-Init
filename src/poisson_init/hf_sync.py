@@ -467,23 +467,29 @@ def bootstrap_data_from_hf(
     api, tok = _get_api(token)
     files = set(_list_repo_files_safe(api, hf_repo, hf_repo_type, revision="main"))
     prefix = hf_data_prefix.strip().strip("/")
-    if f"{prefix}/READY" not in files or f"{prefix}/meta.json" not in files:
+    meta_rpath = f"{prefix}/meta.json" if prefix else "meta.json"
+    if meta_rpath not in files:
         return False
+    if prefix and f"{prefix}/READY" not in files:
+        # Subdirectory caches normally write a READY sentinel after uploading all shards;
+        # still allow root or complete directories if every shard in meta.json exists.
+        pass
 
     staging = data_dir.parent / f".hf_data_dl_{os.getpid()}"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
+    allow_patterns = [f"{prefix}/*"] if prefix else ["meta.json", "*.bin"]
     try:
         snapshot_download(
             repo_id=hf_repo,
             repo_type=hf_repo_type,
             revision="main",
-            allow_patterns=[f"{prefix}/*"],
+            allow_patterns=allow_patterns,
             local_dir=str(staging),
             token=tok,
         )
-        src = staging / prefix
+        src = staging / prefix if prefix else staging
         meta = json.loads((src / "meta.json").read_text())
         toks = int(meta.get("train_tokens", 0))
         if not (min_train_tokens <= toks <= max_train_tokens):
@@ -491,15 +497,25 @@ def bootstrap_data_from_hf(
                 f"[HF-Sync] Cached shards have {toks:,} train tokens, outside [{min_train_tokens:,}, {max_train_tokens:,}]"
             )
             return False
+        expected_shards = list(meta.get("train", [])) + list(meta.get("val", []))
+        if not expected_shards:
+            _log(f"[HF-Sync] Cached meta.json in {hf_repo}:{prefix or '<root>'} lists no shards")
+            return False
+        for shard_name in expected_shards:
+            shard_file = src / shard_name
+            if not shard_file.is_file() or shard_file.stat().st_size == 0:
+                _log(f"[HF-Sync] Missing or empty shard {shard_name} in {hf_repo}:{prefix or '<root>'}")
+                return False
         data_dir.mkdir(parents=True, exist_ok=True)
         for item in sorted(src.iterdir()):
-            if item.name == "meta.json":
+            if item.name == "meta.json" or item.name.startswith("."):
                 continue
-            os.replace(item, data_dir / item.name)
+            if item.is_file():
+                os.replace(item, data_dir / item.name)
         os.replace(src / "meta.json", data_dir / "meta.json")
         _log(
             f"[HF-Sync] Downloaded {meta['train_tokens'] / 1e9:.2f}B token shards from "
-            f"{hf_repo}:{prefix} -> {data_dir} in {time.time() - t0:.1f}s"
+            f"{hf_repo}:{prefix or '<root>'} -> {data_dir} in {time.time() - t0:.1f}s"
         )
         return True
     finally:
