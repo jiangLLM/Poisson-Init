@@ -1,15 +1,13 @@
 """HuggingFace Hub checkpoint bootstrap and Spot/preemption synchronization.
 
 Designed for ephemeral multi-GPU Spot/Bid instances (e.g. Mithril `8 x H100` nodes):
-  1. `bootstrap_run_from_hf`: restores `metrics.jsonl` / `config.json` and pulls the newest completed
-     FSDP2 distributed checkpoint (`ckpt/step_XXXXXXX` with `DONE`) from `--hf-sync-repo` (under
-     `<hf_sync_prefix>/<run_id>/`), falling back to the initial 20k archive in `--hf-source-repo`
-     (automatically mapping Table 1 methods to their legacy 20k archive directories when needed).
-  2. `bootstrap_data_from_hf` / `upload_data_to_hf`: pulls or caches pre-tokenized `uint16` FineWeb-Edu
-     shards so newly respawned Spot nodes download `50 GB` binary shards directly instead of re-tokenizing.
-  3. `HFSyncer`: non-blocking background uploader on rank 0 for rolling `ckpt/step_XXXXXXX` folders
-     (pruning older remote rolling checkpoints to bound Hub storage), lightweight `metrics.jsonl` telemetry,
-     and final `weights/step_0090000.pt` / evaluation artifacts, with synchronous flush on preemption.
+  1. All human-readable progress logs go strictly to `sys.stderr`; CLI JSON output supports `--json-out`.
+  2. Per-run isolated sync branches (`branch="auto"` -> `sync-<run_id>`) eliminate multi-node commit conflicts
+     and invoke `HfApi.super_squash_history` after rolling checkpoint pruning so Git LFS storage never bloats.
+  3. `bootstrap_run_from_hf` restores telemetry and pulls the newest completed checkpoint (`DONE` written last),
+     returning `needs_finalize` when `step == stop_step` still lacks exported `weights/step_XXXXXXX.pt`.
+  4. `verify_remote_completion` confirms remote `DONE` and `.pt` artifacts exist before local `ckpt/` cleanup,
+     and `acquire_remote_lock` / `release_remote_lock` prevent accidental multi-node collisions on the same run.
 """
 
 from __future__ import annotations
@@ -17,7 +15,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import shutil
+import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -34,6 +35,29 @@ LEGACY_20K_RUN_DIRS: dict[str, str] = {
     "poisson-scaled-eps": "poisson-20261119-poisson-woiso-s0-20k",
     "poisson-scaled-eps-zero-wo": "poisson-b64-diag-s0",
 }
+
+
+def _log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
+
+def resolve_sync_branch(branch: str, run_id: str) -> str:
+    b = (branch or "auto").strip()
+    if b == "auto":
+        return f"sync-{run_id}"
+    return b
+
+
+def _lock_payload(run_id: str, step: int | None = None) -> bytes:
+    info = {
+        "run_id": run_id,
+        "host": socket.gethostname(),
+        "pid": os.getpid(),
+        "timestamp": time.time(),
+    }
+    if step is not None:
+        info["step"] = step
+    return (json.dumps(info, indent=2) + "\n").encode()
 
 
 def _step_of_name(name: str) -> int:
@@ -54,7 +78,7 @@ def _local_complete_steps(ckpt_root: Path) -> list[int]:
 
 def _remote_complete_steps(files: list[str], ckpt_prefix: str) -> list[int]:
     """Return sorted step numbers that have `<ckpt_prefix>/step_XXXXXXX/DONE` on HuggingFace."""
-    prefix = ckpt_prefix.strip("/") + "/"
+    prefix = ckpt_prefix.strip().strip("/") + "/"
     steps = []
     for f in files:
         if not f.startswith(prefix):
@@ -75,13 +99,23 @@ def _get_api(token: str | None = None):
     return HfApi(token=tok), tok
 
 
-def _list_repo_files_safe(api, repo_id: str, repo_type: str) -> list[str]:
-    from huggingface_hub.utils import RepositoryNotFoundError
+def _list_repo_files_safe(api, repo_id: str, repo_type: str, revision: str = "main") -> list[str]:
+    from huggingface_hub.utils import HfHubHTTPError, RepositoryNotFoundError, RevisionNotFoundError
 
     try:
-        return list(api.list_repo_files(repo_id=repo_id, repo_type=repo_type))
-    except RepositoryNotFoundError:
+        return list(api.list_repo_files(repo_id=repo_id, repo_type=repo_type, revision=revision))
+    except (RepositoryNotFoundError, RevisionNotFoundError):
         return []
+    except HfHubHTTPError as exc:
+        if getattr(exc.response, "status_code", None) == 404:
+            return []
+        raise
+
+
+def _ensure_repo_and_branch(api, repo_id: str, repo_type: str, branch: str, private: bool = True) -> None:
+    api.create_repo(repo_id=repo_id, repo_type=repo_type, private=private, exist_ok=True)
+    if branch and branch != "main":
+        api.create_branch(repo_id=repo_id, repo_type=repo_type, branch=branch, exist_ok=True)
 
 
 def _atomic_download_checkpoint(
@@ -90,11 +124,12 @@ def _atomic_download_checkpoint(
     remote_ckpt_prefix: str,
     local_ckpt_dir: Path,
     token: str | None,
+    revision: str = "main",
 ) -> Path:
     """Download `<remote_ckpt_prefix>/*` into `local_ckpt_dir` atomically, writing `DONE` last."""
     from huggingface_hub import snapshot_download
 
-    remote_prefix = remote_ckpt_prefix.strip("/")
+    remote_prefix = remote_ckpt_prefix.strip().strip("/")
     step_name = remote_prefix.split("/")[-1]
     local_ckpt_dir.parent.mkdir(parents=True, exist_ok=True)
     staging = local_ckpt_dir.parent / f".download_{step_name}_{os.getpid()}"
@@ -105,6 +140,7 @@ def _atomic_download_checkpoint(
         snapshot_download(
             repo_id=repo_id,
             repo_type=repo_type,
+            revision=revision,
             allow_patterns=[f"{remote_prefix}/*"],
             local_dir=str(staging),
             token=token,
@@ -112,17 +148,14 @@ def _atomic_download_checkpoint(
         downloaded = staging / remote_prefix
         done_file = downloaded / "DONE"
         if not done_file.is_file():
-            raise RuntimeError(f"Downloaded checkpoint {repo_id}:{remote_prefix} is missing DONE marker")
+            raise RuntimeError(f"Downloaded checkpoint {repo_id}@{revision}:{remote_prefix} is missing DONE marker")
         done_text = done_file.read_text()
         done_file.unlink()
         if local_ckpt_dir.exists():
             shutil.rmtree(local_ckpt_dir)
         os.replace(downloaded, local_ckpt_dir)
         (local_ckpt_dir / "DONE").write_text(done_text)
-        print(
-            f"[HF-Sync] Downloaded {repo_id}:{remote_prefix} -> {local_ckpt_dir} in {time.time() - t0:.1f}s",
-            flush=True,
-        )
+        _log(f"[HF-Sync] Downloaded {repo_id}@{revision}:{remote_prefix} -> {local_ckpt_dir} in {time.time() - t0:.1f}s")
         return local_ckpt_dir
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -134,6 +167,7 @@ def _download_single_file(
     remote_path: str,
     local_dest: Path,
     token: str | None,
+    revision: str = "main",
 ) -> None:
     from huggingface_hub import hf_hub_download
 
@@ -144,8 +178,9 @@ def _download_single_file(
         fetched = Path(
             hf_hub_download(
                 repo_id=repo_id,
-                filename=remote_path.strip("/"),
+                filename=remote_path.strip().strip("/"),
                 repo_type=repo_type,
+                revision=revision,
                 local_dir=str(staging),
                 token=token,
             )
@@ -168,7 +203,7 @@ def resolve_source_prefix(
     """Resolve the run prefix inside `hf_source_repo` holding `ckpt/step_XXXXXXX/DONE`."""
     candidates: list[str] = []
     if explicit_prefix:
-        candidates.append(explicit_prefix.strip("/"))
+        candidates.append(explicit_prefix.strip().strip("/"))
     else:
         candidates.append(run_id)
         canonical = resolve_method_name(method)
@@ -189,14 +224,16 @@ def bootstrap_run_from_hf(
     stop_step: int = 90_000,
     hf_sync_repo: str = "",
     hf_sync_prefix: str = "resume90k",
+    hf_sync_branch: str = "auto",
     hf_source_repo: str = "",
     hf_source_prefix: str = "",
     hf_repo_type: str = "dataset",
     token: str | None = None,
 ) -> dict:
     """Ensure `run_dir` holds the newest completed checkpoint and telemetry across local disk,
-    `hf_sync_repo`, and `hf_source_repo`."""
+    `hf_sync_repo` (`revision=sync_branch`), and `hf_source_repo` (`revision="main"`)."""
     api, tok = _get_api(token)
+    sync_rev = resolve_sync_branch(hf_sync_branch, run_id)
     ckpt_root = run_dir / "ckpt"
     local_steps = _local_complete_steps(ckpt_root)
     best_local = local_steps[-1] if local_steps else -1
@@ -205,46 +242,51 @@ def bootstrap_run_from_hf(
     remote_sync_prefix = f"{hf_sync_prefix.strip().strip('/')}/{run_id}".strip("/")
     best_sync = -1
     if hf_sync_repo:
-        sync_files = _list_repo_files_safe(api, hf_sync_repo, hf_repo_type)
+        sync_files = _list_repo_files_safe(api, hf_sync_repo, hf_repo_type, revision=sync_rev)
         sync_steps = _remote_complete_steps(sync_files, f"{remote_sync_prefix}/ckpt")
         best_sync = sync_steps[-1] if sync_steps else -1
 
-        # Restore telemetry files (`metrics.jsonl`, `config.json`, `norms/step_*.npy`) when missing locally
-        # or when the remote checkpoint is ahead of local disk (e.g. fresh Spot respawn).
         sync_file_set = set(sync_files)
         for rel in ("metrics.jsonl", "config.json"):
             rpath = f"{remote_sync_prefix}/{rel}"
             ldest = run_dir / rel
             if rpath in sync_file_set and (not ldest.is_file() or best_sync > best_local):
-                _download_single_file(hf_sync_repo, hf_repo_type, rpath, ldest, tok)
+                _download_single_file(hf_sync_repo, hf_repo_type, rpath, ldest, tok, revision=sync_rev)
         norm_prefix = f"{remote_sync_prefix}/norms/"
         for rf in sync_files:
             if rf.startswith(norm_prefix) and rf.endswith(".npy"):
                 ldest = run_dir / "norms" / rf[len(norm_prefix) :]
                 if not ldest.is_file():
-                    _download_single_file(hf_sync_repo, hf_repo_type, rf, ldest, tok)
+                    _download_single_file(hf_sync_repo, hf_repo_type, rf, ldest, tok, revision=sync_rev)
 
-    # Check if run already reached `stop_step` (locally or in `hf_sync_repo`).
+    # Check if run reached `stop_step`; only mark `"completed"` if final `.pt` weights also exist!
     if max(best_local, best_sync) >= stop_step:
         final_weights = run_dir / "weights" / f"step_{stop_step:07d}.pt"
         remote_weights = f"{remote_sync_prefix}/weights/step_{stop_step:07d}.pt"
         if not final_weights.is_file() and hf_sync_repo and remote_weights in set(sync_files):
-            _download_single_file(hf_sync_repo, hf_repo_type, remote_weights, final_weights, tok)
-        if best_local < stop_step and hf_sync_repo and not final_weights.is_file():
-            # Pull the final checkpoint so local weight export / evaluation can still run if needed.
-            step_name = f"step_{best_sync:07d}"
-            _atomic_download_checkpoint(
-                hf_sync_repo,
-                hf_repo_type,
-                f"{remote_sync_prefix}/ckpt/{step_name}",
-                ckpt_root / step_name,
-                tok,
-            )
-            best_local = best_sync
+            _download_single_file(hf_sync_repo, hf_repo_type, remote_weights, final_weights, tok, revision=sync_rev)
+        if not final_weights.is_file():
+            # Preempted at `stop_step` before exporting `.pt` weights: pull `ckpt` and let `train.py` finalize!
+            if best_local < stop_step and hf_sync_repo and best_sync >= stop_step:
+                step_name = f"step_{best_sync:07d}"
+                _atomic_download_checkpoint(
+                    hf_sync_repo,
+                    hf_repo_type,
+                    f"{remote_sync_prefix}/ckpt/{step_name}",
+                    ckpt_root / step_name,
+                    tok,
+                    revision=sync_rev,
+                )
+                best_local = best_sync
+            return {
+                "status": "needs_finalize",
+                "step": max(best_local, best_sync),
+                "source": "local" if best_local >= stop_step else f"{hf_sync_repo}@{sync_rev}",
+            }
         return {
             "status": "completed",
             "step": max(best_local, best_sync),
-            "source": "local" if best_local >= stop_step else f"hf_sync:{hf_sync_repo}",
+            "source": "local" if best_local >= stop_step else f"{hf_sync_repo}@{sync_rev}",
         }
 
     # Pull newer rolling checkpoint from `hf_sync_repo` if ahead of local disk.
@@ -256,8 +298,13 @@ def bootstrap_run_from_hf(
             f"{remote_sync_prefix}/ckpt/{step_name}",
             ckpt_root / step_name,
             tok,
+            revision=sync_rev,
         )
-        return {"status": "resumed_from_sync", "step": best_sync, "source": f"{hf_sync_repo}:{remote_sync_prefix}"}
+        return {
+            "status": "resumed_from_sync",
+            "step": best_sync,
+            "source": f"{hf_sync_repo}@{sync_rev}:{remote_sync_prefix}",
+        }
 
     if best_local >= 0:
         return {"status": "resumed_from_local", "step": best_local, "source": str(ckpt_root)}
@@ -265,13 +312,15 @@ def bootstrap_run_from_hf(
     # Neither local disk nor `hf_sync_repo` has a checkpoint yet: pull initial 20k checkpoint from `hf_source_repo`.
     if hf_source_repo:
         source_files = (
-            sync_files if hf_source_repo == hf_sync_repo else _list_repo_files_safe(api, hf_source_repo, hf_repo_type)
+            sync_files
+            if (hf_source_repo == hf_sync_repo and sync_rev == "main")
+            else _list_repo_files_safe(api, hf_source_repo, hf_repo_type, revision="main")
         )
         src_prefix = resolve_source_prefix(source_files, method, run_id, seed=seed, explicit_prefix=hf_source_prefix)
         if src_prefix is None:
             raise FileNotFoundError(
                 f"No completed checkpoint with DONE found for method={method!r} (run_id={run_id!r}) "
-                f"in {hf_source_repo} ({hf_repo_type})"
+                f"in {hf_source_repo}@main ({hf_repo_type})"
             )
         src_steps = _remote_complete_steps(source_files, f"{src_prefix}/ckpt")
         best_src = src_steps[-1]
@@ -282,10 +331,115 @@ def bootstrap_run_from_hf(
             f"{src_prefix}/ckpt/{step_name}",
             ckpt_root / step_name,
             tok,
+            revision="main",
         )
         return {"status": "bootstrapped_from_source", "step": best_src, "source": f"{hf_source_repo}:{src_prefix}"}
 
     return {"status": "fresh", "step": 0, "source": "none"}
+
+
+def verify_remote_completion(
+    *,
+    hf_sync_repo: str,
+    run_id: str,
+    step: int,
+    hf_sync_prefix: str = "resume90k",
+    hf_sync_branch: str = "auto",
+    hf_repo_type: str = "dataset",
+    require_weights: bool = True,
+    token: str | None = None,
+) -> dict:
+    """Verify via HF Hub API that remote checkpoint `DONE` (and exported `.pt` weights) exist before local cleanup."""
+    if not hf_sync_repo:
+        return {"verified": False, "has_ckpt_done": False, "has_weights": False}
+    api, _ = _get_api(token)
+    rev = resolve_sync_branch(hf_sync_branch, run_id)
+    files = set(_list_repo_files_safe(api, hf_sync_repo, hf_repo_type, revision=rev))
+    root = f"{hf_sync_prefix.strip().strip('/')}/{run_id}".strip("/")
+    has_done = f"{root}/ckpt/step_{step:07d}/DONE" in files
+    has_weights = f"{root}/weights/step_{step:07d}.pt" in files
+    ok = has_done and (has_weights or not require_weights)
+    return {"verified": ok, "has_ckpt_done": has_done, "has_weights": has_weights, "revision": rev}
+
+
+def acquire_remote_lock(
+    *,
+    hf_sync_repo: str,
+    run_id: str,
+    hf_sync_prefix: str = "resume90k",
+    hf_sync_branch: str = "auto",
+    hf_repo_type: str = "dataset",
+    ttl_seconds: int = 3600,
+    force: bool = False,
+    private: bool = True,
+    token: str | None = None,
+) -> dict:
+    """Claim a lease lock `LOCK.json` on `hf_sync_repo` to prevent two nodes from running the same `run_id`."""
+    from huggingface_hub import CommitOperationAdd
+
+    if not hf_sync_repo:
+        return {"acquired": True, "holder": socket.gethostname()}
+    api, tok = _get_api(token)
+    rev = resolve_sync_branch(hf_sync_branch, run_id)
+    _ensure_repo_and_branch(api, hf_sync_repo, hf_repo_type, rev, private=private)
+    root = f"{hf_sync_prefix.strip().strip('/')}/{run_id}".strip("/")
+    lock_rpath = f"{root}/LOCK.json"
+    files = set(_list_repo_files_safe(api, hf_sync_repo, hf_repo_type, revision=rev))
+    my_host = socket.gethostname()
+
+    if not force and lock_rpath in files:
+        tmp_lock = Path(f"/tmp/.poisson_lock_{run_id}_{os.getpid()}.json")
+        try:
+            _download_single_file(hf_sync_repo, hf_repo_type, lock_rpath, tmp_lock, tok, revision=rev)
+            existing = json.loads(tmp_lock.read_text())
+            age = time.time() - float(existing.get("timestamp", 0.0))
+            holder = str(existing.get("host", ""))
+            if holder and holder != my_host and age < ttl_seconds:
+                return {"acquired": False, "holder": holder, "age_s": round(age, 1)}
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            tmp_lock.unlink(missing_ok=True)
+
+    api.create_commit(
+        repo_id=hf_sync_repo,
+        repo_type=hf_repo_type,
+        revision=rev,
+        operations=[CommitOperationAdd(path_in_repo=lock_rpath, path_or_fileobj=_lock_payload(run_id))],
+        commit_message=f"[{run_id}] acquire lease lock ({my_host})",
+    )
+    return {"acquired": True, "holder": my_host, "revision": rev}
+
+
+def release_remote_lock(
+    *,
+    hf_sync_repo: str,
+    run_id: str,
+    hf_sync_prefix: str = "resume90k",
+    hf_sync_branch: str = "auto",
+    hf_repo_type: str = "dataset",
+    token: str | None = None,
+) -> None:
+    from huggingface_hub import CommitOperationDelete
+
+    if not hf_sync_repo:
+        return
+    api, _ = _get_api(token)
+    rev = resolve_sync_branch(hf_sync_branch, run_id)
+    root = f"{hf_sync_prefix.strip().strip('/')}/{run_id}".strip("/")
+    lock_rpath = f"{root}/LOCK.json"
+    files = set(_list_repo_files_safe(api, hf_sync_repo, hf_repo_type, revision=rev))
+    if lock_rpath in files:
+        try:
+            api.create_commit(
+                repo_id=hf_sync_repo,
+                repo_type=hf_repo_type,
+                revision=rev,
+                operations=[CommitOperationDelete(path_in_repo=lock_rpath)],
+                commit_message=f"[{run_id}] release lease lock ({socket.gethostname()})",
+            )
+        except Exception as exc:  # noqa: BLE001
+            _log(f"[HF-Sync] Warning: failed to release lock {lock_rpath}: {exc}")
 
 
 def bootstrap_data_from_hf(
@@ -294,22 +448,24 @@ def bootstrap_data_from_hf(
     hf_repo: str,
     hf_data_prefix: str = "fineweb_edu_25b",
     hf_repo_type: str = "dataset",
-    min_train_tokens: int = 23_600_000_000,
+    min_train_tokens: int = 24_500_000_000,
+    max_train_tokens: int = 27_500_000_000,
     token: str | None = None,
 ) -> bool:
-    """Download pre-tokenized `uint16` shards from `hf_repo:<hf_data_prefix>/` if available and complete."""
+    """Download pre-tokenized `uint16` shards from `hf_repo@main:<hf_data_prefix>/` if cached and valid."""
     from huggingface_hub import snapshot_download
 
     meta_file = data_dir / "meta.json"
     if meta_file.is_file():
         meta = json.loads(meta_file.read_text())
-        if int(meta.get("train_tokens", 0)) >= min_train_tokens:
+        toks = int(meta.get("train_tokens", 0))
+        if min_train_tokens <= toks <= max_train_tokens:
             return True
 
     if not hf_repo:
         return False
     api, tok = _get_api(token)
-    files = set(_list_repo_files_safe(api, hf_repo, hf_repo_type))
+    files = set(_list_repo_files_safe(api, hf_repo, hf_repo_type, revision="main"))
     prefix = hf_data_prefix.strip().strip("/")
     if f"{prefix}/READY" not in files or f"{prefix}/meta.json" not in files:
         return False
@@ -322,13 +478,18 @@ def bootstrap_data_from_hf(
         snapshot_download(
             repo_id=hf_repo,
             repo_type=hf_repo_type,
+            revision="main",
             allow_patterns=[f"{prefix}/*"],
             local_dir=str(staging),
             token=tok,
         )
         src = staging / prefix
         meta = json.loads((src / "meta.json").read_text())
-        if int(meta.get("train_tokens", 0)) < min_train_tokens:
+        toks = int(meta.get("train_tokens", 0))
+        if not (min_train_tokens <= toks <= max_train_tokens):
+            _log(
+                f"[HF-Sync] Cached shards have {toks:,} train tokens, outside [{min_train_tokens:,}, {max_train_tokens:,}]"
+            )
             return False
         data_dir.mkdir(parents=True, exist_ok=True)
         for item in sorted(src.iterdir()):
@@ -336,10 +497,9 @@ def bootstrap_data_from_hf(
                 continue
             os.replace(item, data_dir / item.name)
         os.replace(src / "meta.json", data_dir / "meta.json")
-        print(
+        _log(
             f"[HF-Sync] Downloaded {meta['train_tokens'] / 1e9:.2f}B token shards from "
-            f"{hf_repo}:{prefix} -> {data_dir} in {time.time() - t0:.1f}s",
-            flush=True,
+            f"{hf_repo}:{prefix} -> {data_dir} in {time.time() - t0:.1f}s"
         )
         return True
     finally:
@@ -355,21 +515,22 @@ def upload_data_to_hf(
     private: bool = True,
     token: str | None = None,
 ) -> None:
-    """Upload tokenized `data_dir` shards once to `hf_repo:<hf_data_prefix>/` with a `READY` sentinel."""
+    """Upload tokenized `data_dir` shards once to `hf_repo@main:<hf_data_prefix>/` with a `READY` sentinel."""
     meta_path = data_dir / "meta.json"
     if not meta_path.is_file():
         raise FileNotFoundError(f"Cannot upload data shards: missing {meta_path}")
     api, _ = _get_api(token)
     api.create_repo(repo_id=hf_repo, repo_type=hf_repo_type, private=private, exist_ok=True)
     prefix = hf_data_prefix.strip().strip("/")
-    files = set(_list_repo_files_safe(api, hf_repo, hf_repo_type))
+    files = set(_list_repo_files_safe(api, hf_repo, hf_repo_type, revision="main"))
     if f"{prefix}/READY" in files:
-        print(f"[HF-Sync] Remote shard cache {hf_repo}:{prefix}/READY already exists; skipping upload.", flush=True)
+        _log(f"[HF-Sync] Remote shard cache {hf_repo}:{prefix}/READY already exists; skipping upload.")
         return
     t0 = time.time()
     api.upload_folder(
         repo_id=hf_repo,
         repo_type=hf_repo_type,
+        revision="main",
         folder_path=str(data_dir),
         path_in_repo=prefix,
         ignore_patterns=["_cache/**", "*.tmp"],
@@ -381,17 +542,18 @@ def upload_data_to_hf(
         api.upload_file(
             repo_id=hf_repo,
             repo_type=hf_repo_type,
+            revision="main",
             path_or_fileobj=str(ready_tmp),
             path_in_repo=f"{prefix}/READY",
             commit_message=f"Mark {prefix} shard cache READY",
         )
     finally:
         ready_tmp.unlink(missing_ok=True)
-    print(f"[HF-Sync] Uploaded tokenized shards to {hf_repo}:{prefix} in {time.time() - t0:.1f}s", flush=True)
+    _log(f"[HF-Sync] Uploaded tokenized shards to {hf_repo}:{prefix} in {time.time() - t0:.1f}s")
 
 
 class HFSyncer:
-    """Rank-0 asynchronous HuggingFace Hub uploader with serialized queue and rolling checkpoint pruning."""
+    """Rank-0 background FIFO HuggingFace uploader with per-run branch isolation and LFS history squashing."""
 
     def __init__(
         self,
@@ -399,6 +561,8 @@ class HFSyncer:
         run_id: str,
         *,
         prefix: str = "resume90k",
+        branch: str = "auto",
+        squash_history: bool = True,
         repo_type: str = "dataset",
         private: bool = True,
         token: str | None = None,
@@ -407,13 +571,19 @@ class HFSyncer:
         self.repo_id = repo_id.strip()
         self.run_id = run_id
         self.remote_root = f"{prefix.strip().strip('/')}/{run_id}".strip("/")
+        self.branch = resolve_sync_branch(branch, run_id)
+        self.squash_history = squash_history
         self.repo_type = repo_type
         self.private = private
         self.token = token
         self.max_retries = max_retries
+        self.upload_failures = 0
+        self.last_upload_ok = True
         self._lock = threading.Lock()
-        self._thread: threading.Thread | None = None
-        self._busy_ckpt: Path | None = None
+        self._busy_lock = threading.Lock()
+        self._busy_ckpts: set[Path] = set()
+        self._queue: queue.Queue | None = queue.Queue() if self.repo_id else None
+        self._worker: threading.Thread | None = None
         self._repo_ensured = False
 
     @property
@@ -421,13 +591,41 @@ class HFSyncer:
         return bool(self.repo_id)
 
     @property
+    def busy_ckpts(self) -> set[Path]:
+        with self._busy_lock:
+            return set(self._busy_ckpts)
+
+    @property
     def busy_ckpt(self) -> Path | None:
-        thread = self._thread
-        return self._busy_ckpt if (thread is not None and thread.is_alive()) else None
+        with self._busy_lock:
+            return next(iter(self._busy_ckpts), None)
+
+    def _ensure_worker(self) -> None:
+        if self._queue is None:
+            return
+        if self._worker is None or not self._worker.is_alive():
+            self._worker = threading.Thread(target=self._consume, daemon=False)
+            self._worker.start()
+
+    def _consume(self) -> None:
+        assert self._queue is not None
+        while True:
+            item = self._queue.get()
+            if item is None:
+                self._queue.task_done()
+                break
+            target, args, ckpt_ref = item
+            try:
+                target(*args)
+            finally:
+                if ckpt_ref is not None:
+                    with self._busy_lock:
+                        self._busy_ckpts.discard(ckpt_ref)
+                self._queue.task_done()
 
     def _ensure_repo(self, api) -> None:
         if not self._repo_ensured:
-            api.create_repo(repo_id=self.repo_id, repo_type=self.repo_type, private=self.private, exist_ok=True)
+            _ensure_repo_and_branch(api, self.repo_id, self.repo_type, self.branch, private=self.private)
             self._repo_ensured = True
 
     def _run_with_retries(self, label: str, fn) -> bool:
@@ -435,51 +633,50 @@ class HFSyncer:
         for attempt in range(1, self.max_retries + 1):
             try:
                 fn()
+                self.last_upload_ok = True
                 return True
             except Exception as exc:  # noqa: BLE001 - background upload failures must never abort GPU training
-                print(
+                _log(
                     f"[HF-Sync] {label} failed (attempt {attempt}/{self.max_retries}): "
-                    f"{type(exc).__name__}: {exc}",
-                    flush=True,
+                    f"{type(exc).__name__}: {exc}"
                 )
                 if attempt < self.max_retries:
                     time.sleep(delay)
                     delay *= 2.0
+        self.last_upload_ok = False
+        self.upload_failures += 1
         return False
 
     def _enqueue(self, target, args: tuple, *, blocking: bool = False, busy_ckpt: Path | None = None) -> None:
         if not self.enabled:
             return
-        self.wait()
+        if busy_ckpt is not None:
+            with self._busy_lock:
+                self._busy_ckpts.add(busy_ckpt)
         if blocking:
-            self._busy_ckpt = busy_ckpt
+            self.wait()
             try:
                 target(*args)
             finally:
-                self._busy_ckpt = None
+                if busy_ckpt is not None:
+                    with self._busy_lock:
+                        self._busy_ckpts.discard(busy_ckpt)
             return
-
-        def wrapped() -> None:
-            try:
-                target(*args)
-            finally:
-                self._busy_ckpt = None
-
-        self._busy_ckpt = busy_ckpt
-        self._thread = threading.Thread(target=wrapped, daemon=False)
-        self._thread.start()
+        assert self._queue is not None
+        self._ensure_worker()
+        self._queue.put((target, args, busy_ckpt))
 
     def wait(self) -> None:
-        if self._thread is not None:
-            self._thread.join()
-            self._thread = None
-            self._busy_ckpt = None
+        if self._queue is not None and self._worker is not None and self._worker.is_alive():
+            self._queue.join()
+            self._queue.put(None)
+            self._worker.join()
+            self._worker = None
 
     def sync_telemetry(self, run_dir: Path, step: int, *, blocking: bool = False) -> None:
         if not self.enabled:
             return
-        # Snapshot small metadata files immediately so background upload sees a consistent byte buffer.
-        payloads: list[tuple[str, bytes]] = []
+        payloads: list[tuple[str, bytes]] = [(f"{self.remote_root}/LOCK.json", _lock_payload(self.run_id, step))]
         for rel in ("metrics.jsonl", "config.json", "preemption.json"):
             p = run_dir / rel
             if p.is_file():
@@ -490,8 +687,6 @@ class HFSyncer:
         init_norm = run_dir / "norms" / "step_0000000.npy"
         if init_norm.is_file():
             payloads.append((f"{self.remote_root}/norms/step_0000000.npy", init_norm.read_bytes()))
-        if not payloads:
-            return
         self._enqueue(self._upload_payloads, (payloads, f"[{self.run_id}] telemetry step {step}"), blocking=blocking)
 
     def _upload_payloads(self, payloads: list[tuple[str, bytes]], message: str) -> None:
@@ -505,6 +700,7 @@ class HFSyncer:
                 api.create_commit(
                     repo_id=self.repo_id,
                     repo_type=self.repo_type,
+                    revision=self.branch,
                     operations=ops,
                     commit_message=message,
                 )
@@ -514,7 +710,7 @@ class HFSyncer:
     def sync_file(self, local_path: Path, rel_path: str, message: str, *, blocking: bool = False) -> None:
         if not self.enabled or not local_path.is_file():
             return
-        self._enqueue(self._upload_file_impl, (local_path, rel_path.strip("/"), message), blocking=blocking)
+        self._enqueue(self._upload_file_impl, (local_path, rel_path.strip().strip("/"), message), blocking=blocking)
 
     def _upload_file_impl(self, local_path: Path, rel_path: str, message: str) -> None:
         def job() -> None:
@@ -526,11 +722,12 @@ class HFSyncer:
                 api.upload_file(
                     repo_id=self.repo_id,
                     repo_type=self.repo_type,
+                    revision=self.branch,
                     path_or_fileobj=str(local_path),
                     path_in_repo=rpath,
                     commit_message=message,
                 )
-                print(f"[HF-Sync] Uploaded {rpath} -> {self.repo_id} in {time.time() - t0:.1f}s", flush=True)
+                _log(f"[HF-Sync] Uploaded {rpath} -> {self.repo_id}@{self.branch} in {time.time() - t0:.1f}s")
 
         self._run_with_retries(message, job)
 
@@ -567,17 +764,22 @@ class HFSyncer:
                 api.upload_folder(
                     repo_id=self.repo_id,
                     repo_type=self.repo_type,
+                    revision=self.branch,
                     folder_path=str(ckpt_dir),
                     path_in_repo=remote_ckpt,
                     ignore_patterns=["DONE"],
                     commit_message=f"{msg} (shards)",
                 )
-                # 2. Finalize atomically: add `DONE` + latest telemetry, and prune older rolling checkpoints.
+                # 2. Finalize atomically: add `DONE` + latest telemetry/lock, and prune older rolling checkpoints.
                 ops = [
                     CommitOperationAdd(
                         path_in_repo=f"{remote_ckpt}/DONE",
                         path_or_fileobj=(ckpt_dir / "DONE").read_bytes(),
-                    )
+                    ),
+                    CommitOperationAdd(
+                        path_in_repo=f"{self.remote_root}/LOCK.json",
+                        path_or_fileobj=_lock_payload(self.run_id, step),
+                    ),
                 ]
                 for rel in ("metrics.jsonl", "config.json", "preemption.json"):
                     p = run_dir / rel
@@ -588,8 +790,9 @@ class HFSyncer:
                                 path_or_fileobj=p.read_bytes(),
                             )
                         )
+                pruned_any = False
                 if prune_older:
-                    existing = _list_repo_files_safe(api, self.repo_id, self.repo_type)
+                    existing = _list_repo_files_safe(api, self.repo_id, self.repo_type, revision=self.branch)
                     ckpt_root_prefix = f"{self.remote_root}/ckpt/"
                     old_dirs = {
                         f[len(ckpt_root_prefix) :].split("/")[0]
@@ -600,18 +803,41 @@ class HFSyncer:
                         old_step = _step_of_name(dname)
                         if 0 <= old_step < step:
                             ops.append(CommitOperationDelete(path_in_repo=f"{ckpt_root_prefix}{dname}", is_folder=True))
+                            pruned_any = True
                 api.create_commit(
                     repo_id=self.repo_id,
                     repo_type=self.repo_type,
+                    revision=self.branch,
                     operations=ops,
                     commit_message=f"{msg} (DONE)",
                 )
-                print(
-                    f"[HF-Sync] Mirrored {ckpt_dir.name} -> {self.repo_id}:{remote_ckpt} in {time.time() - t0:.1f}s",
-                    flush=True,
+                # 3. Squash sync-branch commit history so deleted 59 GB rolling LFS blobs do not accumulate!
+                if pruned_any and self.squash_history and self.branch != "main" and hasattr(api, "super_squash_history"):
+                    try:
+                        api.super_squash_history(
+                            repo_id=self.repo_id,
+                            repo_type=self.repo_type,
+                            branch=self.branch,
+                            commit_message=f"[{self.run_id}] squash history at {ckpt_dir.name}",
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        _log(f"[HF-Sync] Warning: super_squash_history on {self.branch} skipped: {exc}")
+                _log(
+                    f"[HF-Sync] Mirrored {ckpt_dir.name} -> {self.repo_id}@{self.branch}:{remote_ckpt} "
+                    f"in {time.time() - t0:.1f}s"
                 )
 
         self._run_with_retries(msg, job)
+
+
+def _emit_json(payload: dict, json_out: Path | None) -> None:
+    text = json.dumps(payload)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = json_out.with_suffix(json_out.suffix + ".tmp")
+        tmp.write_text(text + "\n")
+        os.replace(tmp, json_out)
+    print(text, flush=True)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -626,16 +852,46 @@ def main(argv: list[str] | None = None) -> None:
     b.add_argument("--stop-step", type=int, default=90_000)
     b.add_argument("--hf-sync-repo", default="")
     b.add_argument("--hf-sync-prefix", default="resume90k")
+    b.add_argument("--hf-sync-branch", default="auto")
     b.add_argument("--hf-source-repo", default="")
     b.add_argument("--hf-source-prefix", default="")
     b.add_argument("--hf-repo-type", default="dataset", choices=("dataset", "model"))
+    b.add_argument("--json-out", type=Path, default=None)
+
+    v = sub.add_parser("verify-remote", help="Confirm remote checkpoint DONE and weights exist before local cleanup.")
+    v.add_argument("--run-id", required=True)
+    v.add_argument("--step", type=int, required=True)
+    v.add_argument("--hf-sync-repo", required=True)
+    v.add_argument("--hf-sync-prefix", default="resume90k")
+    v.add_argument("--hf-sync-branch", default="auto")
+    v.add_argument("--hf-repo-type", default="dataset", choices=("dataset", "model"))
+    v.add_argument("--no-require-weights", action="store_true")
+    v.add_argument("--json-out", type=Path, default=None)
+
+    lk = sub.add_parser("acquire-lock", help="Acquire per-run lease lock on HuggingFace to prevent multi-node collision.")
+    lk.add_argument("--run-id", required=True)
+    lk.add_argument("--hf-sync-repo", required=True)
+    lk.add_argument("--hf-sync-prefix", default="resume90k")
+    lk.add_argument("--hf-sync-branch", default="auto")
+    lk.add_argument("--hf-repo-type", default="dataset", choices=("dataset", "model"))
+    lk.add_argument("--ttl-seconds", type=int, default=3600)
+    lk.add_argument("--force", action="store_true")
+    lk.add_argument("--json-out", type=Path, default=None)
+
+    rl = sub.add_parser("release-lock", help="Release per-run lease lock on HuggingFace.")
+    rl.add_argument("--run-id", required=True)
+    rl.add_argument("--hf-sync-repo", required=True)
+    rl.add_argument("--hf-sync-prefix", default="resume90k")
+    rl.add_argument("--hf-sync-branch", default="auto")
+    rl.add_argument("--hf-repo-type", default="dataset", choices=("dataset", "model"))
 
     d = sub.add_parser("bootstrap-data", help="Pull pre-tokenized FineWeb-Edu shards from HuggingFace if cached.")
     d.add_argument("--data-dir", type=Path, required=True)
     d.add_argument("--hf-repo", required=True)
     d.add_argument("--hf-data-prefix", default="fineweb_edu_25b")
     d.add_argument("--hf-repo-type", default="dataset", choices=("dataset", "model"))
-    d.add_argument("--min-train-tokens", type=int, default=23_600_000_000)
+    d.add_argument("--min-train-tokens", type=int, default=24_500_000_000)
+    d.add_argument("--max-train-tokens", type=int, default=27_500_000_000)
 
     u = sub.add_parser("upload-data", help="Upload local tokenized FineWeb-Edu shards to HuggingFace cache.")
     u.add_argument("--data-dir", type=Path, required=True)
@@ -650,6 +906,7 @@ def main(argv: list[str] | None = None) -> None:
     f.add_argument("--run-id", required=True)
     f.add_argument("--hf-sync-repo", required=True)
     f.add_argument("--hf-sync-prefix", default="resume90k")
+    f.add_argument("--hf-sync-branch", default="auto")
     f.add_argument("--hf-repo-type", default="dataset", choices=("dataset", "model"))
 
     args = p.parse_args(argv)
@@ -664,11 +921,46 @@ def main(argv: list[str] | None = None) -> None:
             stop_step=args.stop_step,
             hf_sync_repo=args.hf_sync_repo,
             hf_sync_prefix=args.hf_sync_prefix,
+            hf_sync_branch=args.hf_sync_branch,
             hf_source_repo=args.hf_source_repo,
             hf_source_prefix=args.hf_source_prefix,
             hf_repo_type=args.hf_repo_type,
         )
-        print(json.dumps(res), flush=True)
+        _emit_json(res, args.json_out)
+    elif args.cmd == "verify-remote":
+        res = verify_remote_completion(
+            hf_sync_repo=args.hf_sync_repo,
+            run_id=args.run_id,
+            step=args.step,
+            hf_sync_prefix=args.hf_sync_prefix,
+            hf_sync_branch=args.hf_sync_branch,
+            hf_repo_type=args.hf_repo_type,
+            require_weights=not args.no_require_weights,
+        )
+        _emit_json(res, args.json_out)
+        if not res["verified"]:
+            raise SystemExit(1)
+    elif args.cmd == "acquire-lock":
+        res = acquire_remote_lock(
+            hf_sync_repo=args.hf_sync_repo,
+            run_id=args.run_id,
+            hf_sync_prefix=args.hf_sync_prefix,
+            hf_sync_branch=args.hf_sync_branch,
+            hf_repo_type=args.hf_repo_type,
+            ttl_seconds=args.ttl_seconds,
+            force=args.force,
+        )
+        _emit_json(res, args.json_out)
+        if not res["acquired"]:
+            raise SystemExit(2)
+    elif args.cmd == "release-lock":
+        release_remote_lock(
+            hf_sync_repo=args.hf_sync_repo,
+            run_id=args.run_id,
+            hf_sync_prefix=args.hf_sync_prefix,
+            hf_sync_branch=args.hf_sync_branch,
+            hf_repo_type=args.hf_repo_type,
+        )
     elif args.cmd == "bootstrap-data":
         ok = bootstrap_data_from_hf(
             data_dir=args.data_dir,
@@ -676,8 +968,9 @@ def main(argv: list[str] | None = None) -> None:
             hf_data_prefix=args.hf_data_prefix,
             hf_repo_type=args.hf_repo_type,
             min_train_tokens=args.min_train_tokens,
+            max_train_tokens=args.max_train_tokens,
         )
-        print(json.dumps({"cached": ok}), flush=True)
+        _emit_json({"cached": ok}, None)
         if not ok:
             raise SystemExit(1)
     elif args.cmd == "upload-data":
@@ -693,9 +986,12 @@ def main(argv: list[str] | None = None) -> None:
             args.hf_sync_repo,
             args.run_id,
             prefix=args.hf_sync_prefix,
+            branch=args.hf_sync_branch,
             repo_type=args.hf_repo_type,
         )
         syncer.sync_file(args.file, args.rel_path, f"[{args.run_id}] upload {args.rel_path}", blocking=True)
+        if not syncer.last_upload_ok:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

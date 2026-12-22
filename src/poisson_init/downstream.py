@@ -233,6 +233,38 @@ def build_lm_eval_wrapper(model, device: torch.device, *, batch_size: int = 16, 
         def device(self) -> torch.device:
             return device
 
+        @property
+        def rank(self) -> int:
+            return self._rank
+
+        @property
+        def world_size(self) -> int:
+            return self._world_size
+
+        @property
+        def tokenizer_name(self) -> str:
+            return "gpt2"
+
+        def all_gather(self, tensor: torch.Tensor) -> torch.Tensor:
+            t = tensor.unsqueeze(0) if tensor.ndim == 0 else tensor
+            if self._world_size <= 1 or not dist.is_initialized():
+                return t
+            comm_t = t.to(device) if device.type == "cuda" else t.cpu()
+            chunks = [torch.empty_like(comm_t) for _ in range(self._world_size)]
+            dist.all_gather(chunks, comm_t)
+            return torch.cat(chunks, dim=0).to(tensor.device)
+
+        def gather_object(self, obj, dst: int = 0):
+            if self._world_size <= 1 or not dist.is_initialized():
+                return [obj]
+            gathered = [None] * self._world_size if self._rank == dst else None
+            dist.gather_object(obj, gathered, dst=dst)
+            return gathered
+
+        def barrier(self) -> None:
+            if self._world_size > 1 and dist.is_initialized():
+                dist.barrier()
+
         def tok_encode(self, string: str) -> list[int]:
             return list(enc.encode_ordinary(string))
 
@@ -366,6 +398,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--hf-sync-repo", default="", help="Optional HuggingFace repo to upload the output JSON to")
     p.add_argument("--hf-sync-prefix", default="resume90k")
+    p.add_argument("--hf-sync-branch", default="auto")
     p.add_argument("--hf-repo-type", default="dataset", choices=("dataset", "model"))
     p.add_argument("--run-id", default="", help="Run ID for HuggingFace upload path (inferred from weights path)")
     args = p.parse_args(argv)
@@ -392,6 +425,7 @@ def main(argv: list[str] | None = None) -> None:
                 args.hf_sync_repo,
                 run_id,
                 prefix=args.hf_sync_prefix,
+                branch=args.hf_sync_branch,
                 repo_type=args.hf_repo_type,
             )
             syncer.sync_file(

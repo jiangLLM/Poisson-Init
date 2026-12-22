@@ -24,6 +24,8 @@
   "ckpt_every": 2500,
   "keep_ckpts": 2,
   "checkpoint_on_signal": true,
-  "hf_sync_every": 5000,
+  "hf_sync_every": 2500,
+  "verify_20k_loss_tol": 0.01,
+  "expect_25b_perm": true,
   "snapshot_steps": "55000,90000"
 }

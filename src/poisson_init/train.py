@@ -63,12 +63,23 @@ from .model import Transformer, param_counts
 ROUTED_EXPERT_PARAMS = (".ffn.w1", ".ffn.w2", ".ffn.w3")
 PREEMPTED_EXIT_CODE = 75
 
+# Reference step-20,000 validation losses on the 4M-token FineWeb-Edu validation split (Table 1).
+TABLE1_20K_VAL_LOSS: dict[str, float] = {
+    "base": 2.7804,
+    "shortconv": 2.7469,
+    "llal": 2.7291,
+    "poschannel": 2.7197,
+    "poisson": 2.6953,
+}
+
 
 class Preemption:
-    """Signal-safe preemption coordinator; all ranks agree on saving at an explicit step boundary."""
+    """Signal-safe and Mithril-notice-aware preemption coordinator across all ranks."""
 
-    def __init__(self, enabled: bool):
+    def __init__(self, enabled: bool, signal_file: str = "/opt/mithril/MITHRIL_SIGNAL.yml"):
         self.enabled, self.requested = enabled, False
+        self.signal_file = os.environ.get("MITHRIL_SIGNAL_FILE", signal_file)
+        self._notice_logged = False
         self.previous: dict = {}
 
     def __enter__(self):
@@ -86,9 +97,27 @@ class Preemption:
             raise KeyboardInterrupt
         self.requested = True
 
+    def _check_mithril_notice(self) -> None:
+        if self.requested or not self.signal_file or D.rank() != 0:
+            return
+        try:
+            p = Path(self.signal_file)
+            if p.is_file() and "STATUS_PREEMPTING" in p.read_text(errors="ignore"):
+                if not self._notice_logged:
+                    print(
+                        f"[Preemption] Detected STATUS_PREEMPTING in {self.signal_file}; requesting clean checkpoint.",
+                        file=os.sys.stderr,
+                        flush=True,
+                    )
+                    self._notice_logged = True
+                self.requested = True
+        except OSError:
+            pass
+
     def poll(self, device: torch.device) -> bool:
         if not self.enabled:
             return False
+        self._check_mithril_notice()
         flag = torch.tensor(int(self.requested), device=device)
         agreed = bool(D.all_reduce_sum(flag).item())
         if agreed:
@@ -270,6 +299,42 @@ def _complete_checkpoints(root: Path | None) -> list[Path]:
     return sorted(p for p in root.iterdir() if p.name.startswith("step_") and (p / "DONE").exists())
 
 
+def _align_optim_param_groups_for_dcp(osd: dict, meta_keys: set[str]) -> list[dict]:
+    """Strip non-tensor scalar keys in `osd['param_groups']` absent from `meta_keys` before `dcp.load`
+    so checkpoints saved under older PyTorch versions or without optional keys (e.g. `lr_mult`,
+    `decoupled_weight_decay`) do not trigger `DefaultLoadPlanner` missing-key errors."""
+    saved_defaults: list[dict] = []
+    groups = osd.get("param_groups")
+    if not isinstance(groups, list):
+        return saved_defaults
+    trimmed = []
+    for idx, g in enumerate(groups):
+        defaults_i = dict(g)
+        saved_defaults.append(defaults_i)
+        prefix = f"optim.param_groups.{idx}."
+        has_flattened = any(k.startswith(prefix) for k in meta_keys)
+        if not has_flattened:
+            trimmed.append(dict(g))
+            continue
+        g_clean = {}
+        for k, v in g.items():
+            if k == "params" or f"{prefix}{k}" in meta_keys:
+                g_clean[k] = v
+        trimmed.append(g_clean)
+    osd["param_groups"] = trimmed
+    return saved_defaults
+
+
+def _restore_optim_param_group_defaults(osd: dict, saved_defaults: list[dict]) -> None:
+    """Restore PyTorch internal scalar defaults (excluding `lr_mult`, which `check_group_settings`
+    validates explicitly with `None -> 1.0`) after `dcp.load`."""
+    groups = osd.get("param_groups")
+    if not isinstance(groups, list):
+        return
+    for g, defaults_i in zip(groups, saved_defaults):
+        for k, v in defaults_i.items():
+            if k not in ("params", "lr_mult") and k not in g:
+                g[k] = v
 def _remap_state_bias_keys(msd: dict, osd: dict, src: str, dst: str) -> tuple[dict, dict]:
     """Translate legacy `_rope_bias` <-> `_pos_bias` parameter FQNs across model and optimizer state dicts."""
     new_msd = {k.replace(src, dst): v for k, v in msd.items()}
@@ -363,8 +428,7 @@ class Checkpointer:
                 hf_due = step % self.cfg.hf_sync_every == 0 or step == self.cfg.stop_step
                 if hf_due:
                     self.hf_sync.sync_checkpoint(path.parent.parent / "ckpt" / path.name, path.parent.parent, step)
-                if self.hf_sync.busy_ckpt is not None:
-                    busy.add(self.hf_sync.busy_ckpt)
+                busy.update(self.hf_sync.busy_ckpts)
             for old in _complete_checkpoints(self.root)[: -self.cfg.keep_ckpts]:
                 if old not in busy:
                     shutil.rmtree(old, ignore_errors=True)
@@ -401,12 +465,14 @@ class Checkpointer:
     def load(self, path: Path, model, optimizer) -> None:
         if self.distributed:
             msd, osd = get_state_dict(model, optimizer)
-            meta_keys = dcp.FileSystemReader(str(path)).read_metadata().state_dict_metadata.keys()
+            meta_keys = set(dcp.FileSystemReader(str(path)).read_metadata().state_dict_metadata.keys())
             legacy_rope = any("_rope_bias" in k for k in meta_keys) and any("_pos_bias" in k for k in msd)
             if legacy_rope:
                 msd, osd = _remap_state_bias_keys(msd, osd, "_pos_bias", "_rope_bias")
+            saved_group_defaults = _align_optim_param_groups_for_dcp(osd, meta_keys)
             state = {"model": msd, "optim": osd}
             dcp.load(state, checkpoint_id=str(path))
+            _restore_optim_param_group_defaults(state["optim"], saved_group_defaults)
             if legacy_rope:
                 state["model"], state["optim"] = _remap_state_bias_keys(
                     state["model"], state["optim"], "_rope_bias", "_pos_bias"
@@ -471,7 +537,7 @@ class Stats:
 
 
 def run(cfg: TrainConfig) -> dict:
-    with Preemption(cfg.checkpoint_on_signal) as preemption:
+    with Preemption(cfg.checkpoint_on_signal, cfg.mithril_signal_file) as preemption:
         return _run(cfg, preemption)
 
 
@@ -492,17 +558,20 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
                 stop_step=cfg.stop_step,
                 hf_sync_repo=cfg.hf_sync_repo,
                 hf_sync_prefix=cfg.hf_sync_prefix,
+                hf_sync_branch=cfg.hf_sync_branch,
                 hf_source_repo=cfg.hf_source_repo,
                 hf_source_prefix=cfg.hf_source_prefix,
                 hf_repo_type=cfg.hf_repo_type,
             )
-            print(f"[HF-Sync] Bootstrap status: {boot}", flush=True)
+            print(f"[HF-Sync] Bootstrap status: {boot}", file=os.sys.stderr, flush=True)
     D.barrier()
     hf_sync = (
         HFSyncer(
             cfg.hf_sync_repo,
             cfg.run_id,
             prefix=cfg.hf_sync_prefix,
+            branch=cfg.hf_sync_branch,
+            squash_history=cfg.hf_squash_history,
             repo_type=cfg.hf_repo_type,
         )
         if is_rank0 and cfg.hf_sync_repo
@@ -535,6 +604,13 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
 
         n_micro = cfg.n_micro(world)
         batches = TrainBatches(Path(cfg.data_dir), cfg.seq_len, cfg.micro_batch, n_micro, D.rank(), world, cfg.seed)
+        if cfg.expect_25b_perm:
+            total_train_toks = len(batches.tokens)
+            if not (24_500_000_000 <= total_train_toks <= 27_500_000_000):
+                raise ValueError(
+                    f"expect_25b_perm requires ~25B FineWeb-Edu train tokens (24.5B..27.5B) so n_rows={batches.n_rows} "
+                    f"matches the 20k data permutation, but {cfg.data_dir} has {total_train_toks:,} train tokens"
+                )
         prefetch = Prefetcher(batches, start, cfg.stop_step, pin=device.type == "cuda")
         val = ValBatches(Path(cfg.data_dir), cfg.seq_len, cfg.micro_batch, D.rank(), world)
         n_eval, n_mask = val.n_batches(cfg.eval_tokens), val.n_batches(cfg.mask_tokens)
@@ -646,10 +722,37 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
                 return summary
             if eval_missing:
                 evaluate(start, mask=False)
+            if (
+                cfg.verify_20k_loss_tol > 0
+                and start == 20_000
+                and cfg.model == "5b"
+                and cfg.seed == 0
+                and cfg.method in TABLE1_20K_VAL_LOSS
+            ):
+                bad_msg = ""
+                if is_rank0:
+                    ev_rec = None
+                    for line in (run_dir / "metrics.jsonl").read_text().splitlines():
+                        rec = json.loads(line)
+                        if rec.get("kind") == "eval" and rec.get("step") == 20_000:
+                            ev_rec = rec
+                    expected_loss = TABLE1_20K_VAL_LOSS[cfg.method]
+                    got_loss = float(ev_rec["loss"]) if ev_rec is not None else float("nan")
+                    if abs(got_loss - expected_loss) > cfg.verify_20k_loss_tol:
+                        bad_msg = (
+                            f"step-20k validation loss sanity check failed for {cfg.method}: "
+                            f"got {got_loss:.4f}, expected Table 1 {expected_loss:.4f} "
+                            f"(tol={cfg.verify_20k_loss_tol:.4f}). Check checkpoint and val_000.bin!"
+                        )
+                bad_flag = D.all_reduce_sum(torch.tensor(int(bool(bad_msg)), device=device)).item()
+                if bad_flag:
+                    raise RuntimeError(bad_msg or f"step-20k validation loss sanity check failed for {cfg.method}")
             if stop_if_requested(start):
                 return summary
             if weights_missing:
                 save_weights(model, weights, distributed)
+                if hf_sync is not None and hf_sync.enabled:
+                    hf_sync.sync_file(weights, f"weights/{weights.name}", f"[{cfg.run_id}] weights {weights.name}")
             if stop_if_requested(start):
                 return summary
             if stats_missing or mask_missing or eval_missing:
