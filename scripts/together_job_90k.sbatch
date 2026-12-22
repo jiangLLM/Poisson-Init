@@ -56,23 +56,35 @@ CLEAN_CKPT_AFTER="${CLEAN_CKPT_AFTER:-1}"
 
 mkdir -p "${WORK_DIR}" "$(dirname "${DATA_DIR}")" "${OUT_DIR}"
 
-# Node-local ephemeral NVMe scratch for Triton/Inductor compilation & temporary HF download cache.
-LOCAL_SCRATCH="/tmp/p90k_${USER:-u}_${SLURM_JOB_ID:-$$}_${METHOD}"
-mkdir -p "${LOCAL_SCRATCH}/tmp" "${LOCAL_SCRATCH}/triton" "${LOCAL_SCRATCH}/inductor" "${LOCAL_SCRATCH}/hf"
+# Node-local ephemeral NVMe scratch (/scratch has 28 TB NVMe on Together H100 nodes; fallback /tmp).
+SCRATCH_BASE="/tmp"
+if [[ -d /scratch ]] && [[ -w /scratch ]]; then
+  SCRATCH_BASE="/scratch"
+fi
+LOCAL_SCRATCH="${SCRATCH_BASE}/p90k_${USER:-u}_${SLURM_JOB_ID:-$$}_${METHOD}"
+mkdir -p "${LOCAL_SCRATCH}/tmp" "${LOCAL_SCRATCH}/triton" "${LOCAL_SCRATCH}/inductor" "${LOCAL_SCRATCH}/hf" "${LOCAL_SCRATCH}/uv"
 export TMPDIR="${LOCAL_SCRATCH}/tmp"
 export TRITON_CACHE_DIR="${LOCAL_SCRATCH}/triton"
 export TORCHINDUCTOR_CACHE_DIR="${LOCAL_SCRATCH}/inductor"
 export HF_HOME="${LOCAL_SCRATCH}/hf"
+export UV_CACHE_DIR="${LOCAL_SCRATCH}/uv"
 
-echo "[Together-Slurm] Job ${SLURM_JOB_ID:-local} (restarts=${SLURM_RESTART_COUNT:-0}) on $(hostname) | method=${METHOD} | work=${WORK_DIR}" >&2
+echo "[Together-Slurm] Job ${SLURM_JOB_ID:-local} (restarts=${SLURM_RESTART_COUNT:-0}) on $(hostname) | method=${METHOD} | work=${WORK_DIR} | scratch=${LOCAL_SCRATCH}" >&2
 
-# 1. Shared Python >=3.11 + CUDA PyTorch virtualenv (serialized once across all Slurm nodes via flock).
+# 1. Shared Python >=3.11 + CUDA PyTorch virtualenv via `uv` (serialized once across all Slurm nodes via flock;
+#    `uv venv` does not require Debian `python3.12-venv` / `ensurepip`).
+export PATH="${WORK_DIR}/bin:${HOME}/.local/bin:${PATH}"
 if [[ "${SKIP_INSTALL:-0}" != "1" ]]; then
   (
     flock -x 9
     if [[ ! -f "${VENV_DIR}/.ready_v1" ]]; then
       echo "[Together-Slurm] Initializing shared virtualenv at ${VENV_DIR}..." >&2
-      BASE_PY=""
+      rm -rf "${VENV_DIR}"
+      if ! command -v uv >/dev/null 2>&1; then
+        mkdir -p "${WORK_DIR}/bin"
+        curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="${WORK_DIR}/bin" sh
+      fi
+      BASE_PY="3.12"
       for cand in python3.12 python3.11 /opt/conda/bin/python python3; do
         if command -v "${cand}" >/dev/null 2>&1; then
           if "${cand}" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
@@ -81,30 +93,12 @@ if [[ "${SKIP_INSTALL:-0}" != "1" ]]; then
           fi
         fi
       done
-      if [[ -n "${BASE_PY}" ]]; then
-        "${BASE_PY}" -m venv --system-site-packages "${VENV_DIR}" || "${BASE_PY}" -m venv "${VENV_DIR}"
-      else
-        if ! command -v uv >/dev/null 2>&1; then
-          curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="${WORK_DIR}/bin" sh
-          export PATH="${WORK_DIR}/bin:${HOME}/.local/bin:${PATH}"
-        fi
-        uv venv --python 3.12 "${VENV_DIR}"
+      uv venv --python "${BASE_PY}" "${VENV_DIR}"
+      if [[ -n "${TORCH_SPEC:-}" ]]; then
+        uv pip install --python "${VENV_DIR}/bin/python" "${TORCH_SPEC}"
       fi
-      # shellcheck disable=SC1091
-      source "${VENV_DIR}/bin/activate"
-      if command -v uv >/dev/null 2>&1; then
-        if [[ -n "${TORCH_SPEC:-}" ]]; then
-          uv pip install "${TORCH_SPEC}"
-        fi
-        uv pip install -e "${REPO_ROOT}[data,eval]"
-      else
-        python -m pip install -U pip "setuptools>=77" wheel
-        if [[ -n "${TORCH_SPEC:-}" ]]; then
-          python -m pip install "${TORCH_SPEC}"
-        fi
-        python -m pip install -e "${REPO_ROOT}[data,eval]"
-      fi
-      python -c 'import torch, poisson_init; print("[Together-Slurm] Verified torch", torch.__version__, "cuda=", torch.cuda.is_available())' >&2
+      uv pip install --python "${VENV_DIR}/bin/python" -e "${REPO_ROOT}[data,eval]"
+      "${VENV_DIR}/bin/python" -c 'import torch, poisson_init; assert torch.cuda.is_available(), "CUDA unavailable!"; print("[Together-Slurm] Verified torch", torch.__version__, "gpus=", torch.cuda.device_count())' >&2
       touch "${VENV_DIR}/.ready_v1"
     fi
   ) 9>"${WORK_DIR}/.venv.lock"
