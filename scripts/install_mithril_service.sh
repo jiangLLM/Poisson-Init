@@ -46,6 +46,7 @@ install -m 600 /dev/null "${ENV_FILE}"
   [[ -n "${DATA_DIR:-}" ]] && printf 'DATA_DIR=%s\n' "${DATA_DIR}"
   [[ -n "${OUT_DIR:-}" ]] && printf 'OUT_DIR=%s\n' "${OUT_DIR}"
   [[ -n "${TORCH_SPEC:-}" ]] && printf 'TORCH_SPEC=%s\n' "${TORCH_SPEC}"
+  [[ -n "${CACHE_DATA_TO_HF:-}" ]] && printf 'CACHE_DATA_TO_HF=%s\n' "${CACHE_DATA_TO_HF}"
 } > "${ENV_FILE}"
 
 WORKER_ARGS=""

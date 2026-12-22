@@ -113,7 +113,11 @@ RUN_PROBE="${RUN_PROBE:-1}"
 CLEAN_CKPT_AFTER="${CLEAN_CKPT_AFTER:-1}"
 MITHRIL_SIGNAL_FILE="${MITHRIL_SIGNAL_FILE:-/opt/mithril/MITHRIL_SIGNAL.yml}"
 if [[ -z "${CACHE_DATA_TO_HF:-}" ]]; then
-  CACHE_DATA_TO_HF="$([[ "${SLOT}" == "0" ]] && echo 1 || echo 0)"
+  if [[ "${SLOT}" == "0" ]] || [[ "${METHODS[0]}" == "poisson" ]]; then
+    CACHE_DATA_TO_HF=1
+  else
+    CACHE_DATA_TO_HF=0
+  fi
 fi
 
 free_gb_at() {
