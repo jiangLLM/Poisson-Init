@@ -47,6 +47,7 @@ from .config import TrainConfig, parse_train_config
 from .data import Prefetcher, TrainBatches, ValBatches
 from .evaluate import masking_test, val_losses
 from .experts import resolve_impl
+from .hf_sync import HFSyncer, bootstrap_run_from_hf
 from .metrics import (
     expert_norms,
     expert_similarity,
@@ -62,17 +63,28 @@ from .model import Transformer, param_counts
 ROUTED_EXPERT_PARAMS = (".ffn.w1", ".ffn.w2", ".ffn.w3")
 PREEMPTED_EXIT_CODE = 75
 
+# Reference step-20,000 validation losses on the 4M-token FineWeb-Edu validation split (Table 1).
+TABLE1_20K_VAL_LOSS: dict[str, float] = {
+    "base": 2.7804,
+    "shortconv": 2.7469,
+    "llal": 2.7291,
+    "poschannel": 2.7197,
+    "poisson": 2.6953,
+}
+
 
 class Preemption:
-    """Signal-safe preemption coordinator; all ranks agree on saving at an explicit step boundary."""
+    """Signal-safe and Mithril-notice-aware preemption coordinator across all ranks."""
 
-    def __init__(self, enabled: bool):
+    def __init__(self, enabled: bool, signal_file: str = "/opt/mithril/MITHRIL_SIGNAL.yml"):
         self.enabled, self.requested = enabled, False
+        self.signal_file = os.environ.get("MITHRIL_SIGNAL_FILE", signal_file)
+        self._notice_logged = False
         self.previous: dict = {}
 
     def __enter__(self):
         if self.enabled:
-            for sig in (signal.SIGTERM, signal.SIGUSR2):
+            for sig in (signal.SIGTERM, signal.SIGUSR2, signal.SIGINT):
                 self.previous[sig] = signal.signal(sig, self._request)
         return self
 
@@ -81,11 +93,31 @@ class Preemption:
             signal.signal(sig, handler)
 
     def _request(self, signum, frame) -> None:
+        if self.requested and signum == signal.SIGINT:
+            raise KeyboardInterrupt
         self.requested = True
+
+    def _check_mithril_notice(self) -> None:
+        if self.requested or not self.signal_file or D.rank() != 0:
+            return
+        try:
+            p = Path(self.signal_file)
+            if p.is_file() and "STATUS_PREEMPTING" in p.read_text(errors="ignore"):
+                if not self._notice_logged:
+                    print(
+                        f"[Preemption] Detected STATUS_PREEMPTING in {self.signal_file}; requesting clean checkpoint.",
+                        file=os.sys.stderr,
+                        flush=True,
+                    )
+                    self._notice_logged = True
+                self.requested = True
+        except OSError:
+            pass
 
     def poll(self, device: torch.device) -> bool:
         if not self.enabled:
             return False
+        self._check_mithril_notice()
         flag = torch.tensor(int(self.requested), device=device)
         agreed = bool(D.all_reduce_sum(flag).item())
         if agreed:
@@ -234,6 +266,12 @@ def check_group_settings(optimizer: torch.optim.Optimizer, expected: torch.optim
     def norm(v):
         return tuple(v) if isinstance(v, (list, tuple)) else v
 
+    def get_setting(group: dict, key: str):
+        val = group.get(key)
+        if key == "lr_mult" and val is None:
+            return 1.0
+        return norm(val)
+
     if len(optimizer.param_groups) != len(expected.param_groups):
         raise ValueError(
             f"checkpoint has {len(optimizer.param_groups)} optimizer groups, "
@@ -241,7 +279,7 @@ def check_group_settings(optimizer: torch.optim.Optimizer, expected: torch.optim
         )
     for i, (got, want) in enumerate(zip(optimizer.param_groups, expected.param_groups)):
         for key in GROUP_SETTINGS:
-            if norm(got.get(key)) != norm(want.get(key)):
+            if get_setting(got, key) != get_setting(want, key):
                 raise ValueError(
                     f"optimizer group {i}: checkpoint has {key}={got.get(key)!r} "
                     f"but configuration requests {want.get(key)!r}"
@@ -261,11 +299,74 @@ def _complete_checkpoints(root: Path | None) -> list[Path]:
     return sorted(p for p in root.iterdir() if p.name.startswith("step_") and (p / "DONE").exists())
 
 
+def _align_optim_param_groups_for_dcp(osd: dict, meta_keys: set[str]) -> list[dict]:
+    """Strip non-tensor scalar keys in `osd['param_groups']` absent from `meta_keys` before `dcp.load`
+    so checkpoints saved under older PyTorch versions or without optional keys (e.g. `lr_mult`,
+    `decoupled_weight_decay`) do not trigger `DefaultLoadPlanner` missing-key errors."""
+    saved_defaults: list[dict] = []
+    groups = osd.get("param_groups")
+    if not isinstance(groups, list):
+        return saved_defaults
+    trimmed = []
+    for idx, g in enumerate(groups):
+        defaults_i = dict(g)
+        saved_defaults.append(defaults_i)
+        prefix = f"optim.param_groups.{idx}."
+        has_flattened = any(k.startswith(prefix) for k in meta_keys)
+        if not has_flattened:
+            trimmed.append(dict(g))
+            continue
+        g_clean = {}
+        for k, v in g.items():
+            if k == "params" or f"{prefix}{k}" in meta_keys:
+                g_clean[k] = v
+        trimmed.append(g_clean)
+    osd["param_groups"] = trimmed
+    return saved_defaults
+
+
+def _restore_optim_param_group_defaults(osd: dict, saved_defaults: list[dict]) -> None:
+    """Restore PyTorch internal scalar defaults (excluding `lr_mult`, which `check_group_settings`
+    validates explicitly with `None -> 1.0`) after `dcp.load`."""
+    groups = osd.get("param_groups")
+    if not isinstance(groups, list):
+        return
+    for g, defaults_i in zip(groups, saved_defaults):
+        for k, v in defaults_i.items():
+            if k not in ("params", "lr_mult") and k not in g:
+                g[k] = v
+def _remap_state_bias_keys(msd: dict, osd: dict, src: str, dst: str) -> tuple[dict, dict]:
+    """Translate legacy `_rope_bias` <-> `_pos_bias` parameter FQNs across model and optimizer state dicts."""
+    new_msd = {k.replace(src, dst): v for k, v in msd.items()}
+    new_osd = dict(osd)
+    if "state" in osd and isinstance(osd["state"], dict):
+        new_osd["state"] = {
+            (k.replace(src, dst) if isinstance(k, str) else k): v for k, v in osd["state"].items()
+        }
+    if "param_groups" in osd and isinstance(osd["param_groups"], list):
+        groups = []
+        for g in osd["param_groups"]:
+            g2 = dict(g)
+            if "params" in g2 and isinstance(g2["params"], list):
+                g2["params"] = [p.replace(src, dst) if isinstance(p, str) else p for p in g2["params"]]
+            groups.append(g2)
+        new_osd["param_groups"] = groups
+    return new_msd, new_osd
+
+
 class Checkpointer:
-    def __init__(self, run_dir: Path, cfg: TrainConfig, distributed: bool, device: torch.device):
+    def __init__(
+        self,
+        run_dir: Path,
+        cfg: TrainConfig,
+        distributed: bool,
+        device: torch.device,
+        hf_sync: HFSyncer | None = None,
+    ):
         self.root = run_dir / "ckpt"
         self.mirror = Path(cfg.ckpt_mirror) / cfg.run_id if cfg.ckpt_mirror else None
         self.cfg, self.distributed, self.device = cfg, distributed, device
+        self.hf_sync = hf_sync
         self._copy: threading.Thread | None = None
         self._copying: Path | None = None
 
@@ -323,6 +424,11 @@ class Checkpointer:
                     )
                     self._copy.start()
             busy = {self._copying} if (self._copy is not None and self._copy.is_alive()) else set()
+            if self.hf_sync is not None and self.hf_sync.enabled:
+                hf_due = step % self.cfg.hf_sync_every == 0 or step == self.cfg.stop_step
+                if hf_due:
+                    self.hf_sync.sync_checkpoint(path.parent.parent / "ckpt" / path.name, path.parent.parent, step)
+                busy.update(self.hf_sync.busy_ckpts)
             for old in _complete_checkpoints(self.root)[: -self.cfg.keep_ckpts]:
                 if old not in busy:
                     shutil.rmtree(old, ignore_errors=True)
@@ -359,12 +465,23 @@ class Checkpointer:
     def load(self, path: Path, model, optimizer) -> None:
         if self.distributed:
             msd, osd = get_state_dict(model, optimizer)
+            meta_keys = set(dcp.FileSystemReader(str(path)).read_metadata().state_dict_metadata.keys())
+            legacy_rope = any("_rope_bias" in k for k in meta_keys) and any("_pos_bias" in k for k in msd)
+            if legacy_rope:
+                msd, osd = _remap_state_bias_keys(msd, osd, "_pos_bias", "_rope_bias")
+            saved_group_defaults = _align_optim_param_groups_for_dcp(osd, meta_keys)
             state = {"model": msd, "optim": osd}
             dcp.load(state, checkpoint_id=str(path))
+            _restore_optim_param_group_defaults(state["optim"], saved_group_defaults)
+            if legacy_rope:
+                state["model"], state["optim"] = _remap_state_bias_keys(
+                    state["model"], state["optim"], "_rope_bias", "_pos_bias"
+                )
             set_state_dict(model, optimizer, model_state_dict=state["model"], optim_state_dict=state["optim"])
         else:
             state = torch.load(path / "state.pt", map_location=self.device, weights_only=True)
-            model.load_state_dict(state["model"])
+            raw_model = {k.replace("_rope_bias", "_pos_bias"): v for k, v in state["model"].items()}
+            model.load_state_dict(raw_model)
             optimizer.load_state_dict(state["optim"])
 
 
@@ -420,7 +537,7 @@ class Stats:
 
 
 def run(cfg: TrainConfig) -> dict:
-    with Preemption(cfg.checkpoint_on_signal) as preemption:
+    with Preemption(cfg.checkpoint_on_signal, cfg.mithril_signal_file) as preemption:
         return _run(cfg, preemption)
 
 
@@ -429,9 +546,37 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
     world = D.world()
     cfg.validate(world)
     run_dir = Path(cfg.out_dir) / cfg.run_id
-    if D.rank() == 0:
+    is_rank0 = D.rank() == 0
+    if is_rank0:
         (run_dir / "stacks").mkdir(parents=True, exist_ok=True)
+        if cfg.hf_sync_repo or cfg.hf_source_repo:
+            boot = bootstrap_run_from_hf(
+                run_dir=run_dir,
+                method=cfg.method,
+                run_id=cfg.run_id,
+                seed=cfg.seed,
+                stop_step=cfg.stop_step,
+                hf_sync_repo=cfg.hf_sync_repo,
+                hf_sync_prefix=cfg.hf_sync_prefix,
+                hf_sync_branch=cfg.hf_sync_branch,
+                hf_source_repo=cfg.hf_source_repo,
+                hf_source_prefix=cfg.hf_source_prefix,
+                hf_repo_type=cfg.hf_repo_type,
+            )
+            print(f"[HF-Sync] Bootstrap status: {boot}", file=os.sys.stderr, flush=True)
     D.barrier()
+    hf_sync = (
+        HFSyncer(
+            cfg.hf_sync_repo,
+            cfg.run_id,
+            prefix=cfg.hf_sync_prefix,
+            branch=cfg.hf_sync_branch,
+            squash_history=cfg.hf_squash_history,
+            repo_type=cfg.hf_repo_type,
+        )
+        if is_rank0 and cfg.hf_sync_repo
+        else None
+    )
     preemption.register(run_dir)
     stack_file = open(run_dir / "stacks" / f"rank{D.rank()}.txt", "a")
     faulthandler.register(signal.SIGUSR1, file=stack_file, all_threads=True)
@@ -446,7 +591,7 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
             block.ffn.impl = impl
         stats = Stats(run_dir, log, cfg.effective_expert_eps, expert_norms(model))
         optimizer = build_optimizer(model, cfg)
-        ckpt = Checkpointer(run_dir, cfg, distributed, device)
+        ckpt = Checkpointer(run_dir, cfg, distributed, device, hf_sync=hf_sync)
         snapshots = cfg.snapshots
         latest = ckpt.latest()
         start = _step_of(latest) if latest is not None else 0
@@ -459,6 +604,13 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
 
         n_micro = cfg.n_micro(world)
         batches = TrainBatches(Path(cfg.data_dir), cfg.seq_len, cfg.micro_batch, n_micro, D.rank(), world, cfg.seed)
+        if cfg.expect_25b_perm:
+            total_train_toks = len(batches.tokens)
+            if not (24_500_000_000 <= total_train_toks <= 27_500_000_000):
+                raise ValueError(
+                    f"expect_25b_perm requires ~25B FineWeb-Edu train tokens (24.5B..27.5B) so n_rows={batches.n_rows} "
+                    f"matches the 20k data permutation, but {cfg.data_dir} has {total_train_toks:,} train tokens"
+                )
         prefetch = Prefetcher(batches, start, cfg.stop_step, pin=device.type == "cuda")
         val = ValBatches(Path(cfg.data_dir), cfg.seq_len, cfg.micro_batch, D.rank(), world)
         n_eval, n_mask = val.n_batches(cfg.eval_tokens), val.n_batches(cfg.mask_tokens)
@@ -519,6 +671,9 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
             prefetch.close()
             if distributed:
                 dist.destroy_process_group()
+            if is_rank0 and hf_sync is not None and hf_sync.enabled:
+                log.print(f"syncing preemption checkpoint step_{step:07d} to HuggingFace ({cfg.hf_sync_repo})...")
+                hf_sync.sync_checkpoint(checkpoint, run_dir, step, blocking=True)
             summary.update(preempted=True, step=step, exit_code=PREEMPTED_EXIT_CODE)
             return True
 
@@ -567,10 +722,37 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
                 return summary
             if eval_missing:
                 evaluate(start, mask=False)
+            if (
+                cfg.verify_20k_loss_tol > 0
+                and start == 20_000
+                and cfg.model == "5b"
+                and cfg.seed == 0
+                and cfg.method in TABLE1_20K_VAL_LOSS
+            ):
+                bad_msg = ""
+                if is_rank0:
+                    ev_rec = None
+                    for line in (run_dir / "metrics.jsonl").read_text().splitlines():
+                        rec = json.loads(line)
+                        if rec.get("kind") == "eval" and rec.get("step") == 20_000:
+                            ev_rec = rec
+                    expected_loss = TABLE1_20K_VAL_LOSS[cfg.method]
+                    got_loss = float(ev_rec["loss"]) if ev_rec is not None else float("nan")
+                    if abs(got_loss - expected_loss) > cfg.verify_20k_loss_tol:
+                        bad_msg = (
+                            f"step-20k validation loss sanity check failed for {cfg.method}: "
+                            f"got {got_loss:.4f}, expected Table 1 {expected_loss:.4f} "
+                            f"(tol={cfg.verify_20k_loss_tol:.4f}). Check checkpoint and val_000.bin!"
+                        )
+                bad_flag = D.all_reduce_sum(torch.tensor(int(bool(bad_msg)), device=device)).item()
+                if bad_flag:
+                    raise RuntimeError(bad_msg or f"step-20k validation loss sanity check failed for {cfg.method}")
             if stop_if_requested(start):
                 return summary
             if weights_missing:
                 save_weights(model, weights, distributed)
+                if hf_sync is not None and hf_sync.enabled:
+                    hf_sync.sync_file(weights, f"weights/{weights.name}", f"[{cfg.run_id}] weights {weights.name}")
             if stop_if_requested(start):
                 return summary
             if stats_missing or mask_missing or eval_missing:
@@ -599,6 +781,8 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
             loss_sum = torch.zeros((), device=device)
             aux_sum = torch.zeros((), device=device)
             for micro in range(n_micro):
+                if distributed and hasattr(model, "set_requires_gradient_sync"):
+                    model.set_requires_gradient_sync(micro == n_micro - 1)
                 t0 = time.time()
                 b = prefetch.get(step, micro).to(device)
                 data_wait += time.time() - t0
@@ -679,12 +863,16 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
                     return summary
             if done % cfg.eval_every == 0 or done == cfg.stop_step:
                 spent.update(evaluate(done, mask=False))
+                if hf_sync is not None and hf_sync.enabled and done % cfg.hf_sync_every != 0 and done != cfg.stop_step:
+                    hf_sync.sync_telemetry(run_dir, done)
                 if stop_if_requested(done):
                     return summary
             if done in snapshots:
                 t0 = time.time()
                 weights = run_dir / "weights" / f"step_{done:07d}.pt"
                 save_weights(model, weights, distributed)
+                if hf_sync is not None and hf_sync.enabled:
+                    hf_sync.sync_file(weights, f"weights/{weights.name}", f"[{cfg.run_id}] weights {weights.name}")
                 spent["weights"] = time.time() - t0
                 if stop_if_requested(done):
                     return summary
@@ -706,6 +894,8 @@ def _run(cfg: TrainConfig, preemption: Preemption) -> dict:
             ckpt.wait()
         if distributed:
             dist.destroy_process_group()
+        if hf_sync is not None:
+            hf_sync.wait()
         return summary
     finally:
         if prefetch is not None:

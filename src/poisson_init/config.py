@@ -266,6 +266,17 @@ class TrainConfig:
     keep_ckpts: int = 2
     ckpt_mirror: str = ""
     ckpt_mirror_every: int = 5_000
+    hf_source_repo: str = ""
+    hf_source_prefix: str = ""
+    hf_sync_repo: str = ""
+    hf_sync_prefix: str = "resume90k"
+    hf_sync_branch: str = "auto"
+    hf_squash_history: bool = True
+    hf_repo_type: str = "dataset"
+    hf_sync_every: int = 2_500
+    mithril_signal_file: str = "/opt/mithril/MITHRIL_SIGNAL.yml"
+    verify_20k_loss_tol: float = 0.0
+    expect_25b_perm: bool = False
     snapshot_steps: str = "500,1000,2000,4000,6000,10000,15000,20000"
 
     def __post_init__(self) -> None:
@@ -352,6 +363,7 @@ class TrainConfig:
             "mask_every",
             "ckpt_every",
             "ckpt_mirror_every",
+            "hf_sync_every",
         ):
             val = getattr(self, interval_name)
             if val < 1:
@@ -360,6 +372,10 @@ class TrainConfig:
             raise ValueError(f"unknown moe_impl {self.moe_impl!r}; choose from 'auto', 'grouped', or 'loop'")
         if self.param_dtype not in ("auto", "bf16", "fp32"):
             raise ValueError(f"unknown param_dtype {self.param_dtype!r}; choose from 'auto', 'bf16', or 'fp32'")
+        if self.hf_repo_type not in ("dataset", "model"):
+            raise ValueError(f"unknown hf_repo_type {self.hf_repo_type!r}; choose from 'dataset' or 'model'")
+        if self.verify_20k_loss_tol < 0:
+            raise ValueError(f"verify_20k_loss_tol must be >= 0, got {self.verify_20k_loss_tol}")
         if self.method not in METHODS:
             raise ValueError(f"unknown method {self.method!r}; choose from {sorted(METHODS)}")
         for name in ("snapshot_steps", "mask_steps"):
@@ -454,6 +470,17 @@ _FIELD_HELP: dict[str, str] = {
     "pos_bias_init": "Pre-rotation RoPE bias initializer: poisson | cauchy | offsets | ladder | random",
     "wo_isometric": "Apply variance-preserving per-head W_o rescaling gamma_h (Algorithm 1)",
     "local_zero_out": "Zero initialized heads' W_o slices at step 0 (ablation control)",
+    "hf_source_repo": "Optional HuggingFace repo holding initial 20k FSDP2 checkpoints to resume from",
+    "hf_source_prefix": "Optional source run directory prefix inside --hf-source-repo",
+    "hf_sync_repo": "Optional HuggingFace repo for periodic Spot-safe checkpoint and telemetry uploads",
+    "hf_sync_prefix": "Subdirectory prefix inside --hf-sync-repo (default: resume90k)",
+    "hf_sync_branch": "Branch inside --hf-sync-repo ('auto' uses per-run 'sync-<run_id>' branch; default: auto)",
+    "hf_squash_history": "Squash remote sync branch Git LFS history after pruning old checkpoints (default: True)",
+    "hf_repo_type": "HuggingFace repository type for source/sync repos: dataset | model (default: dataset)",
+    "hf_sync_every": "Step interval for uploading rolling checkpoints to --hf-sync-repo (default: 2500)",
+    "mithril_signal_file": "Path to Mithril Spot preemption YAML notice (default: /opt/mithril/MITHRIL_SIGNAL.yml)",
+    "verify_20k_loss_tol": "If > 0, assert resumed step-20k 5B validation loss matches Table 1 within tolerance",
+    "expect_25b_perm": "Require 25B-token FineWeb-Edu shard window (~24.5B-27.5B tokens) for permutation parity",
 }
 
 
