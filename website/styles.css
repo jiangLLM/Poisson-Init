@@ -1362,3 +1362,122 @@ table.glance tr.ours td:first-child { background: var(--surface-bg); color: var(
 }
 
 @media (scripting: none) { .head-control, .overview-share, .switch, .instructions, #sweep { display: none; } }
+
+
+/* ==========================================================================
+   Bilingual Header Tools, Compact Prose-Aligned Hero Bar & Footer Credits
+   ========================================================================== */
+.paper { width: 100%; max-width: none; margin: 0; padding-top: 48px; }
+.paper-inner { margin: 0 auto; position: relative; width: min(1120px, calc(100% - 56px)); }
+
+.page-tools {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.language-link,
+.page-tools #themeToggle {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  height: 34px;
+  border-radius: 999px;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.language-link {
+  gap: 6px;
+  border: 1px solid var(--border-color);
+  padding: 0 12px;
+  font: 500 13.5px/1 var(--font-sans);
+  letter-spacing: 0;
+}
+.page-tools #themeToggle { width: 34px; }
+.language-link:hover,
+.page-tools #themeToggle:hover {
+  text-decoration: none;
+  color: var(--primary-color);
+  background: var(--primary-soft);
+}
+
+.opening figcaption.opening-caption-grid {
+  max-width: none;
+  width: min(944px, calc(100% - 44px));
+  margin: 14px auto 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 698px) 210px;
+  gap: 36px;
+  justify-content: center;
+}
+.opening-bar {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  padding: 2px 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.opening-meta {
+  margin: 0 auto 0 0;
+  font: 400 13px/1.45 var(--font-sans);
+  color: var(--muted-color);
+}
+.opening-meta a { white-space: nowrap; }
+.opening-bar .switch { gap: 2px; flex-shrink: 0; }
+.opening-bar .switch button { padding: 4px 12px; font-size: 12.5px; }
+.content-grid { margin-top: 26px; }
+.footer-credits { max-width: 944px; margin: 0 auto 32px; border-top: 0; padding-top: 0; }
+
+html:lang(zh) {
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  line-break: strict;
+}
+:lang(zh) .prose h2,
+:lang(zh) .prose .lead { letter-spacing: 0; }
+:lang(zh) .prose > p { font-size: 17.5px; line-height: 1.78; margin-bottom: 19px; }
+:lang(zh) .prose .lead { font-size: 19px; line-height: 1.74; margin-bottom: 32px; }
+:lang(zh) .prose h2 { line-height: 1.36; font-weight: 600; }
+:lang(zh) .sn,
+:lang(zh) .viz-sub,
+:lang(zh) .viz-caption,
+:lang(zh) .attention p { line-height: 1.66; }
+:lang(zh) .explain p,
+:lang(zh) .callout { line-height: 1.76; }
+:lang(zh) .prose p .katex { white-space: nowrap; }
+
+@media (min-width: 1180px) {
+  .opening figcaption.opening-caption-grid {
+    width: min(1170px, calc(100% - 52px));
+    grid-template-columns: 182px minmax(0, 698px) 210px;
+  }
+  .opening-bar { grid-column: 2; }
+}
+@media (max-width: 920px) {
+  .paper { width: 100%; }
+  .paper-inner { width: calc(100% - 40px); }
+  .opening figcaption.opening-caption-grid { max-width: 720px; grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
+}
+@media (max-width: 700px) {
+  .opening figcaption.opening-caption-grid { width: calc(100% - 36px); }
+}
+@media (max-width: 650px) {
+  .paper { width: 100%; padding-top: 56px; }
+  .paper-inner { width: calc(100% - 36px); }
+  .page-tools { top: -34px; transform: none; gap: 4px; }
+  .language-link { height: 31px; padding: 0 10px; font-size: 12.5px; }
+  :lang(zh) .prose > p,
+  :lang(zh) .callout { font-size: 16.5px; }
+  :lang(zh) .prose .lead { font-size: 17.5px; }
+}
+@media (max-width: 600px) {
+  .opening-bar { flex-direction: column; align-items: flex-end; gap: 8px; }
+  .opening-meta { width: 100%; }
+}

@@ -223,6 +223,7 @@ def build_model(cfg: TrainConfig, distributed: bool, device: torch.device) -> tu
     model.to_empty(device=device)
     model.init_weights(cfg.seed)
     model.activation_checkpointing = cfg.activation_checkpointing
+    model.activation_checkpoint_stride = cfg.activation_checkpoint_stride
     return model, dtype
 
 

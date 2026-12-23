@@ -215,6 +215,7 @@ class Transformer(nn.Module):
         self.register_buffer("rope_cos", cos, persistent=False)
         self.register_buffer("rope_sin", sin, persistent=False)
         self.activation_checkpointing = False
+        self.activation_checkpoint_stride = 1
         self.recording = False
         self.record: dict = {}
 
@@ -306,8 +307,9 @@ class Transformer(nn.Module):
         x = self.embed(tokens)
         cos, sin = self.rope_cos[:t], self.rope_sin[:t]
         aux_h = None
+        stride = max(1, int(self.activation_checkpoint_stride))
         for block in self.layers if depth is None else self.layers[:depth]:
-            if self.activation_checkpointing and self.training:
+            if self.activation_checkpointing and self.training and (block.layer_id % stride == 0):
                 x = checkpoint(block, x, cos, sin, use_reentrant=False)
             else:
                 x = block(x, cos, sin)

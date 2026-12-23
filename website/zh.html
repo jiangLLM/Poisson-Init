@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Poisson-Kernel Attention Initialization for Sparse MoE Pretraining</title>
+  <meta name="description" content="Poisson Init 为每层不同注意力头分配由近及远的初始视野，消除稀疏 MoE 的浅层专家早死，在 5B 预训练中节省 39% 的训练 token。">
+
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121925" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://jiangwu.io/Poisson-Init/zh.html">
+  <link rel="alternate" hreflang="en" href="https://jiangwu.io/Poisson-Init/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://jiangwu.io/Poisson-Init/zh.html">
+  <link rel="alternate" hreflang="x-default" href="https://jiangwu.io/Poisson-Init/">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+
+  <!-- OpenGraph / Twitter -->
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Poisson Init">
+  <meta property="og:title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
+  <meta property="og:description" content="Poisson Init 为每层不同注意力头分配由近及远的初始视野，消除稀疏 MoE 的浅层专家早死，在 5B 预训练中节省 39% 的训练 token。">
+  <meta property="og:url" content="https://jiangwu.io/Poisson-Init/zh.html">
+  <meta property="og:image" content="https://jiangwu.io/Poisson-Init/assets/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Poisson-Kernel Attention Initialization 多尺度回看窗口与 5B 稀疏 MoE 预训练结果">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
+  <meta name="twitter:description" content="Poisson Init 为每层不同注意力头分配由近及远的初始视野，消除稀疏 MoE 的浅层专家早死，在 5B 预训练中节省 39% 的训练 token。">
+  <meta name="twitter:image" content="https://jiangwu.io/Poisson-Init/assets/og-image.png">
+  <meta name="twitter:image:alt" content="Poisson-Kernel Attention Initialization 多尺度回看窗口与 5B 稀疏 MoE 预训练结果">
+
+  <!-- Google Scholar Meta -->
+  <meta name="citation_title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
+  <meta name="citation_author" content="Wu, Jiang">
+  <meta name="citation_author" content="Song, Yutong">
+  <meta name="citation_author" content="Wang, Hongbo">
+  <meta name="citation_author" content="Cao, Guanghe">
+  <meta name="citation_author" content="Liang, Jeff Lei">
+  <meta name="citation_publication_date" content="2026/12">
+  <meta name="citation_arxiv_id" content="2612.12933">
+  <meta name="citation_pdf_url" content="https://arxiv.org/pdf/2612.12933.pdf">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "ScholarlyArticle",
+    "headline": "Poisson-Kernel Attention Initialization for Sparse MoE Pretraining",
+    "description": "Closed-form, hyperparameter-free multi-scale RoPE attention initialization based on the half-plane Poisson kernel for sparse Mixture-of-Experts pretraining.",
+    "url": "https://jiangwu.io/Poisson-Init/zh.html",
+    "inLanguage": "zh-Hans",
+    "author": [
+      {"@type": "Person", "name": "Jiang Wu"},
+      {"@type": "Person", "name": "Yutong Song"},
+      {"@type": "Person", "name": "Hongbo Wang"},
+      {"@type": "Person", "name": "Guanghe Cao"},
+      {"@type": "Person", "name": "Jeff Lei Liang"}
+    ],
+    "datePublished": "2026-12",
+    "identifier": "arXiv:2612.12933",
+    "sameAs": "https://arxiv.org/abs/2612.12933",
+    "codeRepository": "https://github.com/jiangLLM/Poisson-Init",
+    "image": "https://jiangwu.io/Poisson-Init/assets/og-image.png"
+  }
+  </script>
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("poisson-init-theme");
+        if (saved === "dark" || saved === "light") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+        onerror="this.onerror=null;this.href='https://unpkg.com/katex@0.16.11/dist/katex.min.css';">
+  <link rel="stylesheet" href="styles.css?v=27">
+</head>
+<body data-paper="Poisson Init">
+  <a href="#main-content" class="skip-link">跳至正文</a>
+
+  <header class="paper" id="top">
+    <div class="paper-inner">
+      <div class="page-tools">
+        <a class="language-link" href="index.html" lang="en" hreflang="en" title="Read in English">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.25" ry="9.5"/><path d="M2.5 12h19"/>
+          </svg>English</a>
+        <button id="themeToggle" type="button" aria-label="切换深浅色主题" aria-pressed="false" title="切换阅读主题">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M10 2a8 8 0 0 0 0 16Z" fill="currentColor"/>
+          </svg>
+        </button>
+      </div>
+      <h1>Poisson Init</h1>
+    </div>
+    <figure class="opening" aria-label="第 0 步各注意力头的因果注意力分布">
+      <div class="paper-inner">
+        <div id="boards"></div>
+        <label class="head-control">
+          <span aria-hidden="true">0</span>
+          <input id="overviewHead" type="range" min="0" max="15" step="1" value="3"
+                 aria-label="切换中间注意力头" aria-controls="boards">
+          <span aria-hidden="true">15</span>
+        </label>
+        <noscript>在 16-token 序列中，最近两个位置分别获得第 0 号头 71.2%、第 3 号头 26.7% 和第 15 号头 12.5% 的注意力。</noscript>
+      </div>
+      <figcaption class="opening-caption-grid">
+        <div class="opening-bar">
+          <p class="opening-meta">第 0 步因果注意力，百分比为位置 16 分给 15–16 的权重和 · <a href="#head-map">全部 16 个头</a></p>
+          <div class="switch" role="group" aria-label="对比初始化方式">
+            <button id="uniform" type="button" aria-pressed="false">常规初始化</button>
+            <button id="poisson" type="button" aria-pressed="true">Poisson Init</button>
+          </div>
+        </div>
+      </figcaption>
+    </figure>
+  </header>
+
+  <div class="content-grid" id="article-start">
+    <nav class="toc-rail" aria-label="目录">
+      <div class="toc-heading">目录</div>
+      <ul class="toc-list" id="tocList">
+        <li><a href="#sec-pathology" class="active" aria-current="location">1. 浅层专家早死</a></li>
+        <li><a href="#sec-saddle">2. 为什么会这样</a></li>
+        <li><a href="#sec-method">3. 我们怎么解决</a></li>
+        <li><a href="#sec-results">4. 实验结果</a></li>
+        <li><a href="#sec-code">5. PyTorch 接入</a></li>
+        <li><a href="#sec-citation">论文与引用</a></li>
+      </ul>
+    </nav>
+
+    <main id="main-content" class="prose-main">
+    <article class="prose">
+      <!-- ==================================================================
+           1. 负载均衡掩盖下的“专家早死”
+           ================================================================== -->
+      <p class="lead">细粒度稀疏混合专家（MoE）模型每层设有数百个路由专家子网络，但每个 token 仅由路由器挑出少数几个处理。训练这类模型时，最常盯防的是 token 集中涌向极少数专家的“路由坍缩”。因此，只要训练 loss 平滑下降、各专家分到的 token 数量均衡，人们通常默认所有专家都在有效学习。</p>
+      <h2 id="sec-pathology">1. 负载均衡掩盖下的“专家早死”</h2>
+
+      <p>
+        然而，检查 <strong>Qwen3.5-35B-A3B</strong>、<strong>MiMo-V2.5-Pro</strong> 等开源细粒度 MoE 的权重会发现，浅层路由专家的权重幅度普遍只有深层的二分之一到四分之一。更严重的是，在 MiMo-V2.5-Pro 第 1 层，单专家权重矩阵已退化为近似一维结构，不同专家的权重方向也高度趋同，数百个专家并未形成有效的特征分化。
+        <span class="sn">MiMo-V2.5-Pro 深层专家内部门控矩阵的量化尺度是浅层（第 1–15 层）的 1.8–4.5 倍。第 1 层单专家矩阵的首奇异值占 58.7% 能量，专家间余弦相似度达 \(|\cos|=0.43\)；而在深层第 25 层，这两项指标仅为 16.5% 与 0.03。</span>
+      </p>
+
+      <p>
+        开源权重只能呈现训练终点。为追踪浅层专家在预训练中如何退化，我们从头训练了一个共 32 层的 5B 稀疏 MoE（第 0 层为稠密层，第 1–31 层每层从 512 个路由专家中选 8 个）。训练中，首个 MoE 层（第 1 层）的 512 个专家中有 <strong>511 个</strong>持续分到 token，并未发生路由坍缩。但训到 20,000 步时，传回该层专家的梯度已微弱到低于 AdamW 的分母阈值 \(\epsilon = 10^{-8}\)，导致 <strong>89% 的专家参数</strong>失去有效更新，只剩权重衰减将其幅度一步步压到初始值以下。这种持续接收 token 却过早停止有效学习的现象，即被负载均衡掩盖的<strong>浅层专家饥饿</strong>（即<strong>专家早死</strong>）。
+      </p>
+
+      <p>
+        专家早死直接造成大规模的<strong>参数与算力空转</strong>。在上述 20,000 步标准训练中，不仅全网有 45.6% 的路由专家参数陷入停滞，浅层注意力分支也大面积闲置。若按“单独屏蔽某分支输出后验证损失上升至少 0.005 nats”定义<strong>活跃层</strong>，前 19 个 MoE 层中有 <strong>16 层</strong>的注意力未达活跃标准。这些停滞专家与闲置分支在训练和推理时仍照常消耗显存带宽与计算。仅针对表象修改 \(\epsilon\) 或约束权重范数，并不能根治专家早死。将路由专家的 \(\epsilon\) 调小 25 倍虽能保住权重范数，验证损失却几乎不变；若像 <strong>Marin-Snowball-67B-A2B</strong> 那样锁死专家权重范数，浅层路由器与注意力门控的权重范数反而异常膨胀 4–24 倍。正因优化器与范数层面的修补难以救活浅层专家，<strong>DeepSeek-V3</strong>、<strong>Kimi K2</strong> 等模型才不得不在架构上妥协，将前几层退回稠密层，或额外引入局部卷积与浅层辅助 loss。
+      </p>
+
+      <details class="explain">
+        <summary>为什么梯度变小后，专家参数会停滞甚至越训越小？</summary>
+        <p>常规情况下，AdamW 会将梯度除以近期梯度的滑动均方根 \(\sqrt{\hat{v}}\)（完整分母为 \(\sqrt{\hat{v}} + \epsilon\)，默认 \(\epsilon = 10^{-8}\)），因此梯度整体变小通常不会让更新步长归零。但在 512 选 8 的稀疏路由下，单个专家在绝大部分步数未被选中，梯度信号本就被大幅稀释。一旦传回浅层的单次梯度也很微弱，\(\sqrt{\hat{v}}\) 就会跌至远小于 \(\epsilon\) 的水平，使分母被常数 \(\epsilon\) 主导，梯度更新步长随之几乎归零。与此同时，不依赖梯度的解耦权重衰减（weight decay）仍在每一步按固定比例收缩参数，把专家权重范数一路压到初始值以下。此外，这一现象并非稀疏路由导致的“热身慢”，靠拉长训练也无法自愈：即便把训练拉长到 90,000 步（236 亿 token），第 1 层依然有 88.9% 的专家参数停滞，与 20,000 步时的 89% 几乎一致。</p>
+      </details>
+
+      <figure class="viz">
+        <div class="viz-question"><span class="fig-num">Figure 1.</span> 各层专家饥饿诊断</div>
+        <div class="viz-sub">5B 稀疏 MoE 在第 20,000 步。浅灰底纹标示第 20–31 层，悬停或点击可查看具体数值。</div>
+        <div class="viz-legend" id="starveLegend">
+          <span class="viz-legend-item"><span class="viz-swatch baseline" aria-hidden="true"></span>Standard RoPE (Base)</span>
+          <span class="viz-legend-item"><span class="viz-swatch poisson" aria-hidden="true"></span>Poisson Init</span>
+          <span class="viz-legend-item" id="starveOverlayLeg" style="display:none;"><span class="viz-swatch overlay" aria-hidden="true"></span><span id="starveOverlayName"></span></span>
+        </div>
+        <canvas id="starveCanvas" class="viz-canvas" role="img" aria-label="20k 步时 31 个 MoE 层的同词路由重合率、停滞参数占比与专家相对权重范数对比"></canvas>
+        <p class="viz-caption" id="starveCaption">
+          <strong>Poisson Init</strong> 将第 1–17 个 MoE 层的同词路由重合率从 87.9% 降至 42.1%，全部 31 个 MoE 层的路由专家停滞参数占比从 45.6% 降至 1.1%。
+        </p>
+        <div class="viz-controls" role="group" aria-label="叠加其他对比基线">
+          <span style="font-size:12.5px;font-weight:600;color:var(--muted-color);">叠加基线：</span>
+          <button type="button" class="pill-toggle active" data-overlay="none" aria-pressed="true">无</button>
+          <button type="button" class="pill-toggle" data-overlay="shortconv" aria-pressed="false">ShortConv</button>
+          <button type="button" class="pill-toggle" data-overlay="llal" aria-pressed="false">LLAL（第 1 层辅助 loss）</button>
+          <button type="button" class="pill-toggle" data-overlay="poschannel" aria-pressed="false">PosChannel（B0–19）</button>
+        </div>
+      </figure>
+
+      <!-- ==================================================================
+           2. 为什么会这样？
+           ================================================================== -->
+      <h2 id="sec-saddle">2. 为什么会这样？</h2>
+
+      <p>
+        MoE 的路由器与专家逐 token 独立计算，本身看不到上下文；例如要区分 <em>&ldquo;river bank&rdquo;</em>（河岸）与 <em>&ldquo;savings bank&rdquo;</em>（银行）中的 <em>bank</em>，必须靠上游注意力混入邻近词信息。但由于浅层注意力大面积失活，进入浅层 MoE 的 token 表示几乎不随语境变化。反映在路由上，标准预训练的前 17 个 MoE 层中，同一 token 在不同语境下被路由到的 8 个专家平均重合 <strong>88%</strong>。由于同一 token 反复以近乎不变的表示进入同一批专家，浅层专家即便持续分到 token，梯度也会在头几千步拟合完单 token 静态映射后迅速枯竭。
+      </p>
+      <p>
+        进一步看，上游浅层注意力之所以学不出局部上下文，根源在于标准 <strong>RoPE 注意力初始化</strong>（Query 与 Key 投影不设偏置，或偏置初值为零）。在 RoPE 中，要形成不依赖具体词内容的相对位置偏好，必须靠 Query 和 Key 中跨 token 共享的分量经旋转后相乘。但第 0 步两侧均为零均值随机权重且无非零偏置，共享分量的乘积从 \(0 \times 0\) 起步，导致各头对前文位置平摊权重，卡在零梯度<strong>位置鞍点</strong>上。由于全网共用残差流，越往深层，输入累积的跨 token 共享信号越强，深层注意力总能率先脱离鞍点并将局部上下文写入残差流。一旦残差流中已有深层提供的局部信息，浅层再学同一功能的收益便骤降（注意力梯度回落 20–31 倍），最终停留在平摊权重的失活状态。
+      </p>
+
+      <details class="explain">
+        <summary>为什么标准 RoPE（即便加上零初始化偏置）会卡在 (0, 0) 位置鞍点？</summary>
+        <p>标准 RoPE 中，不依赖具体词内容、专门偏好相对距离 \(\Delta\) 的位置打分，来自输入序列均值 \(\bar{x}_l\) 投射出的跨 token 共享分量 \(\bar{q}_l = W_{q,l}\bar{x}_l\) 与 \(\bar{k}_l = W_{k,l}\bar{x}_l\) 经旋转后的乘积。由于该位置打分对两者呈双线性，在零均值初始化的期望起点 \((\bar{q}_l, \bar{k}_l) = (0, 0)\) 处，两侧位置梯度同时为零，形成位置鞍点；即便加上零初始化偏置，两侧乘积初值仍是 \(0 \times 0\)，依然停在同一鞍点上。</p>
+        <p>实际训练只能靠鞍点附近的微小随机扰动起步，两侧共享分量的位置对齐增长率正比于 \(\chi_l g_l \ln(T)/T\)（其中 \(T\) 为上下文序列长度，\(\chi_l\) 为该层跨 token 共享输入能量，\(g_l\) 为提取局部信息的损失边际收益）。深层因残差累积拥有更高的 \(\chi_l\)，在第 500 步便率先形成局部注意力并将局部信息写入残差流。随后在 500–1,000 步间，浅层提取同类信息的边际收益 \(g_l\) 坍缩，第 1–6 层注意力梯度均方根骤降 20–31 倍。</p>
+      </details>
+
+      <div class="callout">
+        <span class="callout-title">如果只给浅层起跑优势会怎样？</span>
+        若仅在前 20 层（第 0–19 层）每层挑 4 个头初始化为偏好邻近位置，而后 12 层（第 20–31 层）保持默认初始化，训至第 6,000 步时，后 12 层的注意力活跃层数会从基线的 <strong>11 / 12</strong> 跌至 <strong>1 / 12</strong>。若改为全网 32 层同步初始化，后 12 层的活跃层数则恢复至 <strong>12 / 12</strong>。可见残差流上的跨层竞争是双向的：浅层一旦抢先写入局部信息，反过来也会压制仍卡在鞍点上的深层，因此该初始化必须覆盖全网每一层。<a href="https://arxiv.org/html/2612.12933#S4.T2">Table 2</a>
+      </div>
+
+      <!-- ==================================================================
+           3. 我们怎么解决？
+           ================================================================== -->
+      <h2 id="sec-method">3. 我们怎么解决？</h2>
+
+      <p>
+        要让全网每一层都在第 0 步跳出 \((0,0)\) 位置鞍点，关键是在初始化时直接打破均匀注意力。为此，<strong>Poisson Init</strong> 为每层不同注意力头分配由近及远的初始视野：一部分头聚焦最近几个 token，另一部分头覆盖数百至上千个 token，使各层在训练起点就兼具局部聚焦与长程聚合能力。
+      </p>
+      <p>
+        具体实现上，我们只需在 Query 与 Key 进入 RoPE 旋转前，分别加上按头独立的 Query 可学习偏置与跨头共享的 Key 可学习偏置。经过 RoPE 旋转后，两组偏置的内积仅取决于位置间的相对距离。据此，偏置初值可由 RoPE 旋转频率与头数直接闭式给出，使各头在第 0 步形成按幂律衰减的<strong>泊松核（Poisson kernel）</strong>注意力窗口。训练开始后，偏置随模型参数正常更新，各头仍可随语境自由调整。整个方案无额外超参数，无需改动模型结构、不加辅助 loss，也不用修改 <code>FlashAttention</code>。
+        <span class="sn">以 5B 模型为例，每层仅新增 544 个偏置参数（32 层共 17,408 个）。同时，由于 Key 偏置跨头共享，该设计天然兼容 MHA、GQA 与共享旋转 Key 的 MLA，且推理期 KV Cache 零增加。</span>
+      </p>
+
+      <figure id="head-map" class="attention" aria-labelledby="mapTitle">
+        <div class="map-body">
+          <table id="headMap" aria-label="各注意力头在不同距离区间上的初始注意力占比，U 为均匀注意力，可用方向键查看。">
+            <thead>
+              <tr><th rowspan="2" scope="col">回看<br>tokens</th><th colspan="16" scope="colgroup">注意力头</th><th rowspan="2" scope="col" class="uniform"><abbr title="均匀注意力">U</abbr></th></tr>
+              <tr id="headLabels"></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <figcaption>
+          <h2 id="mapTitle">第 0 步的注意力分布</h2>
+          <p>每一列展示单个头在 4,096 个 token 上的初始纯位置注意力，U 为均匀注意力。点击任意格子可查看数值。</p>
+          <div class="scale" aria-hidden="true">
+            <div id="scaleColors"></div>
+            <div class="ticks"><span>0%</span><span>10</span><span>20</span><span>30</span><span>40</span><span>50%</span></div>
+          </div>
+          <p id="headSummary">第 0 号头仅靠最近 2 个位置即占去至少一半注意力；第 15 号头需回看 1,872 个位置才达到同一阈值；均匀注意力则需要 2,048 个位置。</p>
+          <button id="sweep" type="button" aria-pressed="false">自动演示第 0–15 号头</button>
+        </figcaption>
+      </figure>
+
+      <p>
+        不过，将部分注意力头的初始视野收窄到少数位置后，会带来一个直接副作用：<strong>窄视野头的初始输出方差急剧放大</strong>。这是因为注意力对上下文做加权平均时，参与平均的 token 越少，随机波动抵消越少，输出方差就越大。例如，在 4,096 序列中点，最窄的第 0 号头等效只平均约 4 个 token，初始输出方差高达均匀注意力的 <strong>116 倍</strong>。若为抑制这一高方差而直接将输出投影 \(W_o\) 置零，又会切断首步上下文信号。因此，我们在初始化时按各头的等效池化数（即等效平均的 token 数），一次性缩小 \(W_o\) 中对应头的权重切片，既保留首步信号，又将初始输出方差对齐到均匀注意力水平。
+      </p>
+
+      <details class="explain">
+        <summary>泊松窗口与输出缩放系数推导</summary>
+        <p>设注意力共有 \(H\) 个头（\(h \in \{0, \dots, H-1\}\)）、点积缩放维度为 \(d_{\mathrm{qk}}\)、RoPE 基频为 \(\theta_{\mathrm{base}}\)。对 \(P\) 个旋转平面中的第 \(f \in \{0, \dots, P-1\}\) 个平面，记频率 \(\theta_f = \rho^{-f}\)，其中 \(\rho = \theta_{\mathrm{base}}^{1/P}\)。对位置 \(t\)，我们在施加旋转 \(R(t\theta_f)\) 之前设定偏置：</p>
+        <div class="eq-block">
+          \[
+            \begin{gathered} b^{\mathrm{k}}_f = (a, 0)^\top,\quad
+            b^{\mathrm{q}}_{h,f} = e^{-\tau_h \theta_f}\,b^{\mathrm{k}}_f,\\
+            a^2 = 2\sqrt{d_{\mathrm{qk}}}\,\ln\rho,\qquad
+            \tau_h = \theta_{\mathrm{base}}^{h / H}.\end{gathered}
+          \]
+        </div>
+
+        <p>
+          当位置 \(t\) 的 Query 关注位置 \(t - \Delta\) 的 Key 时，偏置内积中的两侧旋转相消为相对角 \(-\theta_f\Delta\)；对各平面求和并除以缩放因子 \(\sqrt{d_{\mathrm{qk}}}\) 后，得到位置打分 \(s_h(\Delta) = 2\ln\rho \sum_{f=0}^{P-1} e^{-\tau_h\theta_f}\cos(\theta_f\Delta)\)。由于对数频率 \(\ln\theta_f = -f\ln\rho\) 等距排列，打分差 \(s_h(\Delta) - s_h(0)\) 近似于 Frullani 积分 \(2\int_0^\infty e^{-\tau_h\theta}\frac{\cos(\theta\Delta)-1}{\theta}\,\mathrm{d}\theta = -\ln(1 + \Delta^2/\tau_h^2)\)。在因果掩码（\(\Delta \ge 0\)）下经 softmax 取指数后，位置权重即近似为因果半平面泊松窗口 \(\kappa_h(\Delta) \propto \tau_h / (\tau_h^2 + \Delta^2)\)，其中窗口尺度 \(\tau_h\) 随头索引 \(h\) 递增，覆盖从局部到全局的上下文范围。
+        </p>
+
+        <p>
+          若将上式偏置幅值推广为 \(a^2 = \alpha\sqrt{d_{\mathrm{qk}}}\ln\rho\)，为什么恰好取 \(\alpha = 2\)？连续极限下，广义核函数正比于 \((\tau_h^2 + \Delta^2)^{-\alpha/2}\)，在 \([0,\infty)\) 上仅当 \(\alpha &gt; 1\) 时可归一化。在此范围内，\(1 &lt; \alpha &lt; 2\) 时过半权重质量落在 \(\tau_h\) 之外，\(\alpha &gt; 2\) 时过半质量缩在 \(\tau_h\) 之内；唯有 \(\alpha = 2\) 使 \(\tau_h\) 恰好成为未截断连续核的中位回看距离。
+        </p>
+
+        <p>
+          对于输出投影 \(W_o\) 的缩放，记序列长度 \(T=4096\) 下第 \(h\) 个头的等效池化数为 \(N_h\)，对应均匀注意力的参考池化数为 \(N_{\mathrm{u}}\approx 460.5\)。由于输出方差与等效池化数成反比，初始化时我们将每个头对应的 \(W_o\) 权重切片乘以 \(\gamma_h = \min\{1, \sqrt{N_h/N_{\mathrm{u}}}\}\)，在不放大宽视野头权重的前提下将窄视野头的初始方差对齐至参考水平。消融实验也印证了按 \(\gamma_h\) 缩放以保留首步信号的必要性：若改用 \(W_o = 0\) 切断首步上下文传递，活跃注意力层会从缩放方案的 31 / 31 降至 26 / 31。
+        </p>
+      </details>
+
+      <figure class="viz">
+        <div class="viz-question"><span class="fig-num">Figure 2.</span> 第 0 步泊松核与输出方差缩放</div>
+        <div class="viz-sub">由浏览器按 Algorithm 1 实时计算（\(H = 16, \theta_{\mathrm{base}} = 10^4, T = 4096\)）。</div>
+        <div class="viz-legend">
+          <span class="viz-legend-item"><span class="viz-swatch poisson" aria-hidden="true"></span><span>实际 RoPE \(p_h(\Delta)\)</span></span>
+          <span class="viz-legend-item"><span class="viz-swatch target" aria-hidden="true"></span><span>目标采样核 \(\kappa_h(\Delta)\)</span></span>
+          <span class="viz-legend-item"><span class="viz-swatch reference" aria-hidden="true"></span><span>目标尺度 \(\tau_h\)</span></span>
+          <span class="viz-legend-item" id="cauchyLeg" style="display:none;"><span class="viz-swatch overlay" aria-hidden="true"></span><span>平移柯西核（\(\Delta = \tau_h\)）</span></span>
+        </div>
+        <div class="viz-two-col">
+          <canvas id="kernelCanvas" class="viz-canvas" role="img" aria-label="离散 RoPE 初始位置权重与目标采样核对比"></canvas>
+          <canvas id="varianceCanvas" class="viz-canvas" role="img" aria-label="16 个头在缩放前后的残差方差对比"></canvas>
+        </div>
+        <p class="viz-caption" id="kernelCaption">
+          第 0 号头的离散 RoPE 分布与目标泊松核的总变差距离为 0.10。将该头对应的 <em>W</em><sub><em>o</em></sub> 权重切片乘以 &gamma;<sub>0</sub> = 0.093 后，初始残差方差从均匀参考值的 116.4 倍对齐至 1.00 倍。
+        </p>
+        <div class="viz-controls viz-controls-primary">
+          <div class="slider-inline slider-head-primary">
+            <label for="kHeadSlider">注意力头</label>
+            <input id="kHeadSlider" type="range" min="0" max="15" step="1" value="0">
+            <span class="val" id="kHeadVal">h = 0</span>
+          </div>
+        </div>
+        <details class="viz-advanced">
+          <summary>调节旋转平面数（P）、幂指数（&alpha;）与平移柯西核</summary>
+          <div class="viz-controls-grid viz-controls-advanced">
+            <div class="slider-inline">
+              <label for="kPlaneSlider">平面数</label>
+              <input id="kPlaneSlider" type="range" min="0" max="5" step="1" value="2">
+              <span class="val" id="kPlaneVal">P = 16</span>
+            </div>
+            <div class="slider-inline">
+              <label for="kAlphaSlider">幂指数</label>
+              <input id="kAlphaSlider" type="range" min="0.60" max="3.40" step="0.10" value="2.00">
+              <span class="val" id="kAlphaVal">&alpha; = 2.0</span>
+            </div>
+            <button type="button" class="pill-toggle" id="cauchyToggle" aria-pressed="false">对比平移柯西核</button>
+          </div>
+        </details>
+      </figure>
+
+      <!-- ==================================================================
+           4. 实验结果
+           ================================================================== -->
+      <h2 id="sec-results">4. 实验结果</h2>
+
+      <p>
+        在 5B 稀疏 MoE 的 20,000 步（52 亿 FineWeb-Edu tokens）预训练中，<strong>Poisson Init</strong> 仅用 12,300 步即追平标准初始化基线的最终验证损失（2.7804），<strong>节省 39% 的训练 token</strong>；训满 20,000 步后，验证损失进一步降至 <strong>2.6953</strong>。除验证损失改善外，路由专家停滞率也从基线的 45.6% 降至 <strong>1.1%</strong>，且单步训练耗时与基线差异不到 1%。
+      </p>
+
+      <figure class="viz">
+        <div class="viz-question"><span class="fig-num">Figure 3.</span> 活跃注意力层与验证损失</div>
+        <div class="viz-sub">每个小格对应第 20,000 步的一个 MoE 层。蓝色表示屏蔽该层注意力使验证损失上升至少 0.005 nats，深蓝色表示上升至少 0.05 nats。点击任意行可对比收敛曲线。</div>
+
+        <div class="matrix-rows" id="matrixRows" role="group" aria-label="五种方法在 31 个 MoE 层上的活跃注意力对比"></div>
+        <div class="matrix-axis" aria-hidden="true">
+          <span></span>
+          <div class="matrix-bands">
+            <span>B1–2</span>
+            <span>B3–10</span>
+            <span>B11–19</span>
+            <span>B20–31</span>
+          </div>
+          <span style="text-align:right;">活跃层</span>
+        </div>
+
+        <div class="loss-heading">
+          <span>验证集损失（nats）</span>
+          <span id="matchNote" aria-live="polite"></span>
+        </div>
+        <canvas id="lossCanvas" class="viz-canvas" role="img" aria-label="4k 至 20k 步验证损失曲线与等性能步数"></canvas>
+        <p class="viz-caption" id="lossCaption">
+          <strong>Poisson Init</strong> 是唯一同时让全部 31 个 MoE 层的注意力分支与路由专家分支保持 31 / 31 活跃的方法。
+        </p>
+      </figure>
+
+      <p>
+        相比之下，三类局部替代方案均顾此失彼，无法在全部 31 个 MoE 层中兼顾注意力与专家激活：MoE 入口外挂局部卷积（<strong>ShortConv</strong>）虽救活了专家，但活跃注意力层仍只有 15 / 31（单步耗时 +4%）；第 1 层附加辅助预测损失（<strong>LLAL</strong>）虽将专家停滞率压至 0.1%，却因该层过度包办预测而架空后续浅层，使活跃专家层跌至 22 / 31；仅在前 20 层加入可学习位置通道（<strong>PosChannel</strong>）则导致未覆盖的深层失活（活跃注意力层 18 / 31）。反观 <strong>Poisson Init</strong>，将训练进一步拉长至 90,000 步（236 亿 token）完整退火周期后，仍全程保持 <strong>31 / 31</strong> 层活跃，并在 60,000 步（验证损失 2.4809）即超越标准基线 90,000 步的终点损失（2.4879）。
+      </p>
+
+      <div class="glance-wrap" tabindex="0" role="region" aria-label="20,000 步最终损失、节省 token 与活跃层数">
+        <table class="glance">
+          <thead>
+            <tr>
+              <th scope="col">方法</th>
+              <th scope="col">验证损失 &darr;</th>
+              <th scope="col">节省 Token</th>
+              <th scope="col">活跃注意力层</th>
+              <th scope="col">活跃专家层</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Base</td>
+              <td>2.7804</td>
+              <td>-</td>
+              <td>14 / 31</td>
+              <td>28 / 31</td>
+            </tr>
+            <tr>
+              <td>ShortConv</td>
+              <td>2.7469</td>
+              <td>18%</td>
+              <td>15 / 31</td>
+              <td class="best">31 / 31</td>
+            </tr>
+            <tr>
+              <td>LLAL</td>
+              <td>2.7291</td>
+              <td>26%</td>
+              <td>16 / 31</td>
+              <td>22 / 31</td>
+            </tr>
+            <tr>
+              <td>PosChannel</td>
+              <td>2.7197</td>
+              <td>30%</td>
+              <td>18 / 31</td>
+              <td class="best">31 / 31</td>
+            </tr>
+            <tr class="ours">
+              <td>Poisson Init</td>
+              <td class="best">2.6953</td>
+              <td class="best">39%</td>
+              <td class="best">31 / 31</td>
+              <td class="best">31 / 31</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <details class="explain">
+        <summary>训练设置、对比基线与 90,000 步完整退火结果</summary>
+        <p>主实验在 52 亿 FineWeb-Edu tokens 上训练 20,000 步，序列长度 4,096，优化器为 AdamW（\(\epsilon=10^{-8}\)）。模型采用 DeepSeek-V3 风格架构，共 4.89B 参数（每 token 激活 0.24B），每层含 16 个 MLA 头与 16 个旋转平面；第 0 层为稠密 FFN，第 1–31 层为 MoE 层，各 MoE 层设 1 个共享专家，并通过无辅助损失路由从 512 个路由专家中选出 8 个。基于该架构，三类局部替代方案分别为：第 1–19 层 MoE 前的 3-gram 因果卷积（<strong>ShortConv</strong>）、第 1 层后线性退火的辅助语言建模损失（<strong>LLAL</strong>），以及第 0–19 层跨 token 共享的可学习位置向量（<strong>PosChannel</strong>）。</p>
+        <p class="viz-sub">扩展至 90,000 步（236 亿 token）完整余弦退火周期结果：</p>
+        <div class="glance-wrap" tabindex="0" role="region" aria-label="90,000 步完整退火结果">
+          <table class="glance">
+            <thead>
+              <tr>
+                <th scope="col">方法</th>
+                <th scope="col">60k Loss</th>
+                <th scope="col">90k Loss</th>
+                <th scope="col">第 1 层停滞</th>
+                <th scope="col">平均停滞</th>
+                <th scope="col">活跃专家层</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Base</td>
+                <td>2.5805</td>
+                <td>2.4879</td>
+                <td>88.9%</td>
+                <td>35.3%</td>
+                <td>26 / 31</td>
+              </tr>
+              <tr>
+                <td>LLAL</td>
+                <td>2.5108</td>
+                <td>2.4093</td>
+                <td class="best">0.05%</td>
+                <td class="best">&lt;0.01%</td>
+                <td>23 / 31</td>
+              </tr>
+              <tr class="ours">
+                <td>Poisson Init</td>
+                <td class="best">2.4809</td>
+                <td class="best">2.3796</td>
+                <td>23.2%</td>
+                <td>0.86%</td>
+                <td class="best">31 / 31</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="explain">
+        <summary>早期检查点、注意力头聚焦度与参数停滞率</summary>
+        <p>训练至第 20,000 步时，在全网 512 个注意力头中，<strong>Poisson Init</strong> 分化出 375 个高聚焦头（归一化注意力熵低于 0.6），而标准基线仅有 220 个。</p>
+        <p class="viz-sub">四个早期检查点的验证损失（nats）：</p>
+        <div class="glance-wrap" tabindex="0" role="region" aria-label="中间步数验证损失">
+          <table class="glance">
+            <thead>
+              <tr>
+                <th scope="col">方法</th>
+                <th scope="col">1k</th>
+                <th scope="col">6k</th>
+                <th scope="col">12k</th>
+                <th scope="col">16k</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Base</td>
+                <td>4.0916</td>
+                <td>3.0179</td>
+                <td>2.8636</td>
+                <td>2.8155</td>
+              </tr>
+              <tr>
+                <td>ShortConv</td>
+                <td>4.1177</td>
+                <td>2.9994</td>
+                <td>2.8363</td>
+                <td>2.7846</td>
+              </tr>
+              <tr>
+                <td>LLAL</td>
+                <td>4.0760</td>
+                <td>2.9800</td>
+                <td>2.8193</td>
+                <td>2.7674</td>
+              </tr>
+              <tr>
+                <td>PosChannel</td>
+                <td>3.9383</td>
+                <td>2.9669</td>
+                <td>2.8088</td>
+                <td>2.7574</td>
+              </tr>
+              <tr class="ours">
+                <td>Poisson Init</td>
+                <td class="best">3.8712</td>
+                <td class="best">2.9394</td>
+                <td class="best">2.7842</td>
+                <td class="best">2.7328</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="viz-sub">20,000 步时的停滞参数占比：</p>
+        <div class="glance-wrap" tabindex="0" role="region" aria-label="20,000 步参数停滞率">
+          <table class="glance">
+            <thead>
+              <tr>
+                <th scope="col">方法</th>
+                <th scope="col">注意力</th>
+                <th scope="col">路由专家</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Base</td>
+                <td>25.0%</td>
+                <td>45.6%</td>
+              </tr>
+              <tr>
+                <td>ShortConv</td>
+                <td>18.7%</td>
+                <td>3.2%</td>
+              </tr>
+              <tr>
+                <td>LLAL</td>
+                <td>10.4%</td>
+                <td class="best">0.1%</td>
+              </tr>
+              <tr>
+                <td>PosChannel</td>
+                <td>5.2%</td>
+                <td>4.3%</td>
+              </tr>
+              <tr class="ours">
+                <td>Poisson Init</td>
+                <td class="best">0.3%</td>
+                <td>1.1%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <!-- ==================================================================
+           5. PyTorch 接入
+           ================================================================== -->
+      <h2 id="sec-code">5. PyTorch 接入</h2>
+
+      <p>
+        <a href="https://github.com/jiangLLM/Poisson-Init/blob/main/docs/quickstart.md">PyTorch 快速接入指南</a>涵盖 MHA、GQA 与解耦式 MLA。接入时无需改动现有注意力算子：只需在模型初始化阶段对每个注意力块调用一次 <code>apply_poisson_init</code>，并在前向传播进入原有 RoPE 函数前加上对应偏置。
+        <span class="sn">输出投影 \(W_o\) 仅在初始化时一次性缩放；初始化参数 <code>max_seq_len</code> 仅用于设定缩放参考值，不限制实际上下文长度。此外，整个方案不改变 KV Cache 大小。</span>
+      </p>
+
+      <div class="code-window">
+        <div class="code-bar">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="code-bar-title">pip install git+https://github.com/jiangLLM/Poisson-Init.git</span>
+          </div>
+          <button type="button" class="copy-btn" data-copy="codeCore">复制</button>
+        </div>
+<pre><code id="codeCore" data-lang="python">from poisson_init import apply_poisson_init
+
+# 1. 在 wo.weight 完成常规初始化后（如 post_init()），对每层注意力块（0..L-1）调用一次：
+attn.q_pos_bias, attn.k_pos_bias, _ = apply_poisson_init(
+    attn.wo.weight,
+    n_heads=16,
+    rope_dim=32,      # 旋转子空间 d_rope = 2 * P（或设 rope_layout="interleaved"）
+    head_dim=96,      # 点积总维度 d_qk = d_nope + d_rope
+    max_seq_len=4096,
+    rope_theta=10000.0,
+)
+
+# 2. 将 q_pos_bias [H, d_rope] 与 k_pos_bias [d_rope] 排除出 weight decay（1x 学习率，保持 float32）：
+#    is_no_decay = p.ndim &lt; 2 or "pos_bias" in name or getattr(p, "_no_weight_decay", False)
+
+# 3. forward() 中，在进入原有 RoPE 前以 fp32 加上偏置（head-first [B, H, T, D] 布局对 q_pos_bias 用 [:, None, :] 广播）：
+q_rope = your_existing_rope(q_rope.float() + attn.q_pos_bias.float(), cos, sin).to(compute_dtype)
+k_rope = your_existing_rope(k_rope.float() + attn.k_pos_bias.float(), cos, sin).to(compute_dtype)</code></pre>
+      </div>
+
+      <details class="src">
+        <summary><span class="src-label">纯 PyTorch 独立版本（约 20 行代码）</span></summary>
+        <div class="code-window">
+          <div class="code-bar">
+            <span class="code-bar-title">Algorithm 1</span>
+            <button type="button" class="copy-btn" data-copy="codePure">复制</button>
+          </div>
+<pre><code id="codePure" data-lang="python">import math, torch, torch.nn as nn
+
+@torch.no_grad()
+def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk: int, T: int = 4096, theta_base: float = 10000.0):
+    P, mid = d_rope // 2, T // 2
+    ln_rho = math.log(theta_base) / P
+    amp = math.sqrt(2.0 * math.sqrt(d_qk) * ln_rho)
+    theta = theta_base ** (-torch.arange(P, dtype=torch.float64) / P)
+    tau = theta_base ** (torch.arange(H, dtype=torch.float64) / H)
+    q_cos = amp * torch.exp(-tau[:, None] * theta[None, :])
+    q_bias = torch.cat([q_cos, torch.zeros_like(q_cos)], dim=-1)
+    k_bias = torch.cat([torch.full((P,), amp, dtype=torch.float64), torch.zeros(P, dtype=torch.float64)])
+    scores = 2.0 * ln_rho * (torch.exp(-tau[:, None] * theta[None, :]) @ torch.cos(torch.outer(theta, torch.arange(mid + 1, dtype=torch.float64))))
+    n_h = 1.0 / scores.softmax(dim=-1).pow(2).sum(dim=-1)
+    n_u = T / torch.reciprocal(torch.arange(1, T + 1, dtype=torch.float64)).sum()
+    gamma = (n_h / n_u).sqrt().clamp_max(1.0).to(wo_weight.device, torch.float32)
+    wo_weight.copy_((wo_weight.float() * gamma.repeat_interleave(wo_weight.shape[1] // H).unsqueeze(0)).to(wo_weight.dtype))
+    qp, kp = nn.Parameter(q_bias.to(wo_weight.device, torch.float32)), nn.Parameter(k_bias.to(wo_weight.device, torch.float32))
+    qp._no_weight_decay = kp._no_weight_decay = True
+    return qp, kp</code></pre>
+        </div>
+      </details>
+    </article>
+    </main>
+  </div>
+
+  <footer class="article-footer" id="sec-citation">
+    <div class="credits footer-credits">
+      <div class="author-group">
+        <h3>Authors</h3>
+        <div class="byline">
+          <span>Jiang Wu<sup>*</sup></span>, <span>Yutong Song<sup>*</sup></span>, <span>Hongbo Wang</span>, <span>Guanghe Cao</span>, <span>Jeff Lei Liang</span>
+          <small><sup>*</sup>Equal contribution</small>
+        </div>
+      </div>
+      <div><h3>Preprint</h3><a href="https://arxiv.org/abs/2612.12933">arXiv:2612.12933</a><small>December 2026</small></div>
+      <nav class="resources" aria-label="论文资源">
+        <h3>Resources</h3><a href="https://arxiv.org/pdf/2612.12933">Paper</a><a href="https://github.com/jiangLLM/Poisson-Init">GitHub</a><a href="#bibBox">BibTeX</a>
+      </nav>
+    </div>
+    <div class="footer-grid">
+      <div class="footer-label">Citation</div>
+      <div class="footer-body">
+        <p>如在研究或训练中使用本工作，欢迎引用：</p>
+        <div class="cite-box">Jiang Wu, Yutong Song, Hongbo Wang, Guanghe Cao, and Jeff Lei Liang (2026).
+"Poisson-Kernel Attention Initialization for Sparse MoE Pretraining." arXiv:2612.12933.</div>
+        <p>BibTeX</p>
+        <div class="cite-box" id="bibBox"><button type="button" class="cite-copy" data-copy="bibCode">复制</button><span id="bibCode">@misc{wu2026poissoninit,
+  title         = {Poisson-Kernel Attention Initialization for Sparse {MoE} Pretraining},
+  author        = {Jiang Wu and Yutong Song and Hongbo Wang and Guanghe Cao and Jeff Lei Liang},
+  year          = {2026},
+  eprint        = {2612.12933},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  doi           = {10.48550/arXiv.2612.12933},
+  url           = {https://arxiv.org/abs/2612.12933}
+}</span></div>
+      </div>
+
+      <div class="footer-label">Code</div>
+      <div class="footer-body">
+        <p>
+          论文参考 PyTorch 实现与复现配置已在 MIT 协议下开源：<a href="https://github.com/jiangLLM/Poisson-Init" target="_blank" rel="noopener">github.com/jiangLLM/Poisson-Init</a>。
+        </p>
+      </div>
+    </div>
+  </footer>
+
+  <script defer src="app.js?v=26"></script>
+  <script defer src="/analytics.js?v=20261213"></script>
+  <script defer src="https://cloud.umami.is/script.js" data-website-id="6f28a3b5-c6e0-413b-9504-a6d3bce6584e" data-domains="jiangwu.io,www.jiangwu.io"></script>
+  <script>
+    window.__runKatex = function () {
+      if (window.katex && window.renderMathInElement) {
+        window.renderMathInElement(document.body, {
+          delimiters: [
+            { left: "\\[", right: "\\]", display: true },
+            { left: "\\(", right: "\\)", display: false }
+          ],
+          throwOnError: false
+        });
+      }
+    };
+    window.__katexFallback = function () {
+      if (window.__loadingKatexFallback) return;
+      window.__loadingKatexFallback = true;
+      var s1 = document.createElement("script");
+      s1.src = "https://unpkg.com/katex@0.16.11/dist/katex.min.js";
+      s1.onload = function () {
+        var s2 = document.createElement("script");
+        s2.src = "https://unpkg.com/katex@0.16.11/dist/contrib/auto-render.min.js";
+        s2.onload = window.__runKatex;
+        document.head.appendChild(s2);
+      };
+      document.head.appendChild(s1);
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" onerror="window.__katexFallback()"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="window.__runKatex()" onerror="window.__katexFallback()"></script>
+</body>
+</html>

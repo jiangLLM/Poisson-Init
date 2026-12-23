@@ -1,95 +1,114 @@
 /* ==========================================================================
-   Poisson Init — interactive figures
+   Poisson Init — interactive figures (EN & ZH bilingual)
    Exact IEEE float64 Algorithm 1 + Verified 5B Sparse MoE Empirical Data
    ========================================================================== */
 
 (function () {
   "use strict";
 
+  const ZH = (document.documentElement.getAttribute("lang") || "").toLowerCase().startsWith("zh");
   const PLANES_LIST = [4, 8, 16, 24, 32, 64];
   const STEPS_K = [4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 20];
   const LOSS_TICKS = [4, 8, 12, 16, 20];
 
-  // Exact 31-block step-20k empirical arrays and 4M-token validation trajectories (Table 1 & Figure 4)
   const EMPIRICAL_5B = {
     base: {
       label: "Base",
-      fullLabel: "Base (bias-free RoPE)",
+      fullLabel: ZH ? "Base（无偏置 RoPE）" : "Base (bias-free RoPE)",
       losses4to20: [3.1440, 3.0179, 2.9781, 2.9473, 2.9201, 2.8802, 2.8636, 2.8499, 2.8381, 2.8155, 2.8043, 2.7960, 2.7874, 2.7804],
       attnActive: 14,
       expActive: 28,
       interceptStep: 12.3,
       interceptLoss: 2.7804,
-      interceptText: "Poisson matches Base 20k at 12.3k (−39% tokens)",
+      interceptText: ZH
+        ? "Poisson Init 在 12.3k 步追平 Base 20k（节省 39% token）"
+        : "Poisson matches Base 20k at 12.3k (−39% tokens)",
       attn31: [0,0, 0,0,0,0,0,0,0,0, 0,0,0,0,1,0,1,0,1, 2,1,1,0,2,2,1,2,2,2,2,2],
       overlap: [93.4,90.7,92.2,92.4,83.6,81.5,82.5,83.2,84.0,85.7,86.8,88.1,89.9,91.8,88.6,90.4,89.6,79.1,59.6,30.9,32.3,30.5,35.7,45.8,30.3,33.2,33.1,35.3,41.9,43.2,35.9],
       stalled: [89.2,86.5,85.0,85.8,80.7,76.9,77.3,76.5,77.7,78.6,77.8,77.6,77.9,78.3,65.7,68.0,68.1,49.9,34.9,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1],
       norm: [1.23,1.32,1.34,1.29,1.36,1.33,1.30,1.31,1.24,1.22,1.21,1.21,1.13,1.12,1.28,1.22,0.95,1.07,1.27,2.94,2.93,2.97,2.95,2.96,3.02,3.04,3.05,3.07,3.08,3.10,3.10],
-      story: "With <strong>Base</strong>, attention is inactive in 16 of the first 19 MoE blocks. Most active layers are near the end of the network."
+      story: ZH
+        ? "<strong>Base</strong>：前 19 个 MoE 层中有 16 层注意力未达活跃阈值，有效注意力主要集中在网络末端深层。"
+        : "With <strong>Base</strong>, attention is inactive in 16 of the first 19 MoE blocks. Most active layers sit near the end of the network."
     },
     shortconv: {
       label: "ShortConv",
-      fullLabel: "ShortConv (B1–19, k=3)",
+      fullLabel: ZH ? "ShortConv（B1–19，k=3）" : "ShortConv (B1–19, k=3)",
       losses4to20: [3.1375, 2.9994, 2.9592, 2.9263, 2.8967, 2.8545, 2.8363, 2.8214, 2.8082, 2.7846, 2.7727, 2.7630, 2.7545, 2.7469],
       attnActive: 15,
       expActive: 31,
       interceptStep: 14.8,
       interceptLoss: 2.7469,
-      interceptText: "Poisson matches ShortConv 20k at 14.8k (−26% tokens)",
+      interceptText: ZH
+        ? "Poisson Init 在 14.8k 步追平 ShortConv 20k（节省 26% token）"
+        : "Poisson matches ShortConv 20k at 14.8k (−26% tokens)",
       attn31: [0,0, 0,0,0,0,0,1,0,1, 0,0,0,0,1,0,0,0,1, 2,1,2,0,1,2,1,2,2,2,1,2],
       overlap: [64.0,59.8,66.1,62.5,60.3,61.7,50.9,44.8,40.2,34.8,34.1,33.7,31.0,31.5,31.0,32.5,32.0,32.0,32.0,29.7,34.6,29.3,36.0,44.5,27.4,29.1,33.3,31.2,36.2,39.6,34.5],
       stalled: [30.8,14.9,19.3,13.5,8.1,8.3,2.1,0.7,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.3],
       norm: [1.88,2.05,1.99,2.08,2.20,2.20,2.45,2.65,2.70,2.85,2.82,2.85,2.86,2.86,2.88,2.89,2.89,2.87,2.83,2.85,2.81,2.90,2.87,2.94,3.02,3.02,3.02,3.06,3.08,3.08,3.08],
-      story: "<strong>ShortConv</strong> keeps experts active in every MoE block, but attention is active in only 15. Each step takes 4% longer than the baseline."
+      story: ZH
+        ? "<strong>ShortConv</strong>：靠外挂因果卷积激活了 31 / 31 路由专家层，但未解决上游病根，活跃注意力层仅 15 / 31，单步耗时增加 4%。"
+        : "<strong>ShortConv</strong> keeps experts active in every MoE block, but attention is active in only 15 / 31. Each step takes 4% longer than the baseline."
     },
     llal: {
       label: "LLAL",
-      fullLabel: "LLAL (Block-1 aux loss)",
+      fullLabel: ZH ? "LLAL（第 1 层辅助 loss）" : "LLAL (Block-1 aux loss)",
       losses4to20: [3.1075, 2.9800, 2.9388, 2.9064, 2.8788, 2.8376, 2.8193, 2.8044, 2.7902, 2.7674, 2.7548, 2.7458, 2.7364, 2.7291],
       attnActive: 16,
       expActive: 22,
       interceptStep: 16.3,
       interceptLoss: 2.7291,
-      interceptText: "Poisson matches LLAL 20k at 16.3k (−18% tokens)",
+      interceptText: ZH
+        ? "Poisson Init 在 16.3k 步追平 LLAL 20k（节省 18% token）"
+        : "Poisson matches LLAL 20k at 16.3k (−18% tokens)",
       attn31: [2,2, 0,0,0,0,0,0,0,0, 0,2,0,0,1,0,0,0,1, 2,1,1,0,2,2,1,1,1,2,1,2],
       overlap: [78.4,26.6,26.4,26.7,26.6,27.4,27.7,27.1,28.5,28.9,30.4,31.0,31.8,34.3,33.3,34.8,37.6,44.8,51.6,28.7,32.0,29.8,31.5,39.1,28.5,29.7,30.6,32.4,34.7,36.7,31.5],
       stalled: [0.4,0.0,0.0,0.0,0.1,0.1,0.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0],
       norm: [2.83,2.83,2.84,2.84,2.84,2.84,2.84,2.84,2.83,2.82,2.80,2.89,2.89,2.89,2.91,2.91,2.90,2.90,2.85,2.94,2.94,2.95,2.92,2.98,3.02,3.03,3.04,3.05,3.06,3.05,3.06],
-      story: "With <strong>LLAL</strong>, attention is active in blocks 1 and 2 but inactive in blocks 3–10. Steps take 5% longer while the auxiliary loss is in use."
+      story: ZH
+        ? "<strong>LLAL</strong>：第 1–2 层注意力强激活，但第 3–10 层被架空（活跃专家层跌至 22 / 31），辅助阶段单步耗时增加 5%。"
+        : "With <strong>LLAL</strong>, attention is active in blocks 1 and 2 but inactive across blocks 3–10, and active expert layers drop to 22 / 31 (+5% step time while active)."
     },
     poschannel: {
       label: "PosChannel",
-      fullLabel: "PosChannel (B0–19)",
+      fullLabel: ZH ? "PosChannel（B0–19）" : "PosChannel (B0–19)",
       losses4to20: [3.0922, 2.9669, 2.9267, 2.8956, 2.8678, 2.8264, 2.8088, 2.7945, 2.7806, 2.7574, 2.7449, 2.7364, 2.7271, 2.7197],
       attnActive: 18,
       expActive: 31,
       interceptStep: 17.1,
       interceptLoss: 2.7197,
-      interceptText: "Poisson matches PosChannel 20k at 17.1k (−14% tokens)",
+      interceptText: ZH
+        ? "Poisson Init 在 17.1k 步追平 PosChannel 20k（节省 14% token）"
+        : "Poisson matches PosChannel 20k at 17.1k (−14% tokens)",
       attn31: [0,0, 1,1,1,1,0,0,1,2, 1,2,2,1,2,0,1,2,2, 0,0,0,0,0,1,0,0,0,1,1,1],
       overlap: [94.0,76.6,64.9,65.0,60.8,41.3,50.7,63.9,71.8,30.6,38.8,29.6,35.9,42.1,30.6,31.7,39.5,34.7,29.8,32.4,33.9,34.5,32.4,32.7,31.6,29.7,29.3,29.1,29.8,29.8,33.8],
       stalled: [68.8,30.0,8.6,9.3,5.6,0.4,0.5,1.2,2.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,4.8],
       norm: [1.55,1.91,2.29,2.23,2.30,2.68,2.64,2.58,2.45,2.95,2.93,2.94,2.97,2.97,2.98,2.98,2.99,2.97,2.99,3.00,3.00,3.01,3.01,3.00,3.01,3.01,3.00,3.01,3.00,2.98,2.79],
-      story: "With <strong>PosChannel</strong>, most active attention layers fall between blocks 3 and 19. Only 4 of the last 12 are active."
+      story: ZH
+        ? "<strong>PosChannel</strong>：仅在前 20 层加入位置通道，第 1–2 层失活，且未覆盖的后 12 层深层注意力仅 4 / 12 活跃。"
+        : "With <strong>PosChannel</strong>, most active attention layers fall between blocks 3 and 19, while only 4 of the last 12 blocks remain active."
     },
     poisson: {
       label: "Poisson Init",
-      fullLabel: "Poisson Init (ours)",
+      fullLabel: ZH ? "Poisson Init（本文方法）" : "Poisson Init (ours)",
       losses4to20: [3.0620, 2.9394, 2.8994, 2.8691, 2.8419, 2.8014, 2.7842, 2.7702, 2.7556, 2.7328, 2.7207, 2.7118, 2.7029, 2.6953],
       attnActive: 31,
       expActive: 31,
       interceptStep: 12.3,
       interceptLoss: 2.7804,
-      interceptText: "Poisson matches Base 20k at 12.3k (−39% tokens)",
+      interceptText: ZH
+        ? "Poisson Init 在 12.3k 步追平 Base 20k（节省 39% token）"
+        : "Poisson matches Base 20k at 12.3k (−39% tokens)",
       attn31: [1,1, 1,1,1,1,1,1,1,1, 1,1,1,1,1,2,1,1,1, 2,1,1,1,1,1,1,1,1,1,1,1],
       overlap: [76.2,68.0,62.6,62.3,37.4,34.5,37.4,40.8,37.7,33.9,37.2,34.2,32.5,29.2,27.0,33.5,31.2,34.9,32.0,33.8,35.8,35.1,34.6,30.4,30.9,32.0,28.7,32.7,28.5,28.7,31.5],
       stalled: [22.4,4.0,0.9,0.6,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.2,6.0],
       norm: [2.02,2.34,2.55,2.55,2.80,2.82,2.84,2.86,2.87,2.85,2.84,2.86,2.90,2.89,2.91,2.96,2.96,2.97,2.97,2.99,3.01,3.02,3.02,3.02,3.02,3.03,3.02,3.02,3.03,3.02,2.91],
-      story: "<strong>Poisson Init</strong> is the only method we tested that keeps both attention and routed experts active in all 31 MoE blocks."
+      story: ZH
+        ? "<strong>Poisson Init</strong> 是唯一同时让全部 31 个 MoE 层的注意力分支与路由专家分支保持 31 / 31 活跃的方法。"
+        : "<strong>Poisson Init</strong> is the only tested method that keeps both attention and routed experts active across all 31 MoE blocks."
     }
   };
 
-  // State
   const state = {
     starveOverlay: "none",
     starveHoverBlock: null,
@@ -100,7 +119,6 @@
     selectedMethod: "poisson"
   };
 
-  // Precomputed trig cache for T = 4096
   const trigCache = {};
 
   function isDark() {
@@ -108,7 +126,6 @@
   }
 
   function palette() {
-    // Resolve the same theme tokens for canvas data, legends and controls.
     const style = getComputedStyle(document.documentElement);
     const color = name => style.getPropertyValue("--" + name).trim();
     return {
@@ -157,9 +174,8 @@
     return Math.ceil((target * 10) / 3) * 0.3;
   }
 
-  // Use the same weights for the charts and their HTML legends.
   function label(ctx, text, x, y, color, align = "left", size = 11.5, weight = 400) {
-    ctx.font = weight + " " + size + "px 'IBM Plex Sans', sans-serif";
+    ctx.font = weight + " " + size + "px 'IBM Plex Sans', 'PingFang SC', 'Noto Sans CJK SC', sans-serif";
     ctx.fillStyle = color;
     ctx.textAlign = align;
     ctx.textBaseline = "middle";
@@ -188,10 +204,6 @@
     stroke(ctx, [[x, y], [x + width, y]], pal.grid, 0.75);
     label(ctx, tick, x - 7, y, pal.muted, "right");
   }
-
-  // ==========================================================================
-  // Exact Float64 Poisson / Cauchy Math Engine (Algorithm 1)
-  // ==========================================================================
 
   function getTrig(P, T, thetaBase) {
     const key = P + "_" + T + "_" + thetaBase;
@@ -254,7 +266,6 @@
       }
       for (let d = 0; d < T; d++) target[d] /= ts;
     } else {
-      // Shifted Cauchy (beta = 1/pi, omega = 1)
       const sc = alpha * lnRho;
       const bTau = tau / Math.PI;
       for (let f = 0; f < P; f++) {
@@ -301,9 +312,6 @@
     return { h, tau, probs, target, empMed, tv, nEff, nUnif, gamma, varRaw, varScaled };
   }
 
-  // ==========================================================================
-  // Restrict the full-context kernel to each visible causal prefix. Sharing
-  // the kernel with the heatmap keeps the short and long views comparable.
   function initOverview(heads) {
     const host = document.getElementById("boards");
     const slider = document.getElementById("overviewHead");
@@ -329,9 +337,9 @@
     const kernels = heads.map(head => matrix(head.probs));
     const uniform = matrix(new Float64Array(T).fill(1));
     let usePoisson = true;
+    const headTitle = h => ZH ? "第 " + h + " 号头" : "Head " + h;
+    const maskedText = ZH ? "因果掩码" : "Masked";
 
-    // Retain the SVG nodes while dragging. Only the visible, unmasked faces
-    // of the changing matrix need new coordinates.
     function makeBoard() {
       const board = document.createElement("div");
       board.className = "board";
@@ -344,7 +352,7 @@
           if (k < 0 || k >= T) continue;
           const x = 180 + (q + k - T + 1) * 10;
           const y = 144 + d * 5.25;
-          tiles += `<g data-q="${q}" data-k="${k}" ${k > q ? 'data-weight="Masked"' : 'class="weighted"'}>`;
+          tiles += `<g data-q="${q}" data-k="${k}" ${k > q ? `data-weight="${maskedText}"` : 'class="weighted"'}>`;
           if (k > q) {
             tiles += polygon([[x-u,y],[x,y-v],[x+u,y],[x,y+v]], "#f0f1f3");
           } else {
@@ -361,7 +369,7 @@
       const svg = board.querySelector("svg");
       const cells = svg.querySelectorAll(".weighted");
       positions.forEach((pos, i) => { pos.cell = cells[i]; });
-      const [label, value] = board.querySelector(".board-caption").children;
+      const [lbl, value] = board.querySelector(".board-caption").children;
       let data, head, selected = null, frame;
 
       function inspect(cell) {
@@ -370,10 +378,12 @@
         selected = cell;
         if (cell) {
           cell.classList.add("inspected");
-          label.textContent = `Token ${Number(cell.dataset.q) + 1} → ${Number(cell.dataset.k) + 1}`;
+          const qIdx = Number(cell.dataset.q) + 1;
+          const kIdx = Number(cell.dataset.k) + 1;
+          lbl.textContent = ZH ? `位置 ${qIdx} → ${kIdx}` : `Token ${qIdx} → ${kIdx}`;
           value.textContent = cell.dataset.weight;
         } else {
-          label.textContent = "Head " + head;
+          lbl.textContent = headTitle(head);
           value.textContent = data.share;
         }
       }
@@ -412,20 +422,19 @@
         head = h;
         data = next;
         inspect(null);
-        label.textContent = "Head " + h;
+        lbl.textContent = headTitle(h);
         value.textContent = data.share;
-        svg.setAttribute("aria-label", `Head ${h}, causal attention over ${T} tokens. Last two tokens receive ${data.share}.`);
+        svg.setAttribute("aria-label", ZH
+          ? `第 ${h} 号头，${T} 个 token 上的因果注意力分布，最近两个位置合计占比 ${data.share}。`
+          : `Head ${h}, causal attention over ${T} tokens. Last two tokens receive ${data.share}.`);
         cancelAnimationFrame(frame);
         for (const pos of positions) {
           pos.from = pos.weight;
           pos.to = data.rows[pos.q][pos.k];
           pos.cell.dataset.weight = percentage(pos.to);
         }
-        // Ease geometry only. A new input starts from the current frame,
-        // and the values always describe the selected integer head.
         const start = performance.now();
         function draw() {
-          // Advance on the first frame even when the pointer moves every frame.
           const elapsed = performance.now() - start;
           const t = animate ? Math.min(1, (elapsed + 10) / 150) : 1;
           const remaining = (1 - t) ** 3;
@@ -447,13 +456,19 @@
       middle(h);
       slider.style.setProperty("--progress", h / (heads.length - 1) * 100 + "%");
       const share = (usePoisson ? kernels[h] : uniform).share;
-      slider.setAttribute("aria-valuetext", `Head ${h}. Token ${T} gives ${share} of its attention to the last two tokens.`);
+      slider.setAttribute("aria-valuetext", ZH
+        ? `第 ${h} 号头：第 ${T} 个 token 对最近两个位置的注意力占比为 ${share}。`
+        : `Head ${h}. Token ${T} gives ${share} of its attention to the last two tokens.`);
     }
     function compare(poisson) {
       usePoisson = poisson;
       uniformButton.setAttribute("aria-pressed", String(!poisson));
       poissonButton.setAttribute("aria-pressed", String(poisson));
-      modeNote.textContent = poisson ? "Drag the slider to change the middle head." : "Uniform attention gives all heads the same pattern.";
+      if (modeNote) {
+        modeNote.textContent = poisson
+          ? (ZH ? "拖动滑块可切换中间的注意力头。" : "Drag the slider to change the middle head.")
+          : (ZH ? "常规初始化下，所有注意力头在起步时都对前文平摊权重。" : "Standard initialization gives every head the same flat pattern.");
+      }
       left(0);
       right(heads.length - 1);
       updateHead();
@@ -464,7 +479,6 @@
     compare(true);
   }
 
-  // Sum attention by distance band over the full 4,096-token context.
   function initHeadMap(heads) {
     const table = document.getElementById("headMap");
     const labels = document.getElementById("headLabels");
@@ -480,7 +494,6 @@
     const overview = summary.textContent;
     let current, timer;
 
-    // The legend and cells share a linear 0–50% scale, including the uniform reference.
     const light = [[244, 246, 250], [207, 222, 245], [146, 181, 237], [84, 132, 209], [46, 83, 162], [30, 48, 101]];
     const dark = [[29, 38, 54], [48, 68, 103], [75, 112, 164], [119, 155, 220], [163, 198, 250], [220, 236, 255]];
     function shade(mass, ramp) {
@@ -519,7 +532,7 @@
     function stop() {
       clearInterval(timer);
       timer = null;
-      sweep.textContent = "Play heads 0–15";
+      sweep.textContent = ZH ? "自动演示第 0–15 号头" : "Play heads 0–15";
       sweep.setAttribute("aria-pressed", "false");
     }
     function inspect(cell) {
@@ -541,17 +554,26 @@
         const mass = head
           ? head.probs.subarray(band.start, band.end).reduce((sum, v) => sum + v, 0)
           : (band.end - band.start) / length;
-        const label = head ? "Head " + col : "Uniform attention";
-        const where = row === 0 ? "the current token" : row === 1 ? "the previous token"
-          : "positions " + band.label + " tokens back";
-        const percent = mass < .001 ? "less than 0.1" : (mass * 100).toFixed(1);
         const count = (head ? head.empMed + 1 : length / 2).toLocaleString("en-US");
+        let ariaText;
+        if (ZH) {
+          const headName = head ? "第 " + col + " 号头" : "均匀因果注意力（U）";
+          const where = row === 0 ? "当前自身位置（Δ = 0）" : row === 1 ? "前 1 个词（Δ = 1）"
+            : "回看距离 " + band.label + " 个 token 的区间";
+          const percent = mass < .001 ? "不足 0.1" : (mass * 100).toFixed(1);
+          ariaText = `${headName}在${where}上分配了 ${percent}% 的初始注意力；最近 ${count} 个位置累计占去至少一半权重。`;
+        } else {
+          const headName = head ? "Head " + col : "Uniform attention";
+          const where = row === 0 ? "the current token" : row === 1 ? "the previous token"
+            : "positions " + band.label + " tokens back";
+          const percent = mass < .001 ? "less than 0.1" : (mass * 100).toFixed(1);
+          ariaText = `${headName} puts ${percent}% on ${where}. Its most recent ${count} tokens account for at least half the weight.`;
+        }
         const btn = document.createElement("button");
         btn.type = "button";
         btn.tabIndex = row === 0 && col === 0 ? 0 : -1;
         paint(btn, mass);
-        btn.setAttribute("aria-label", label + " puts " + percent + "% on " + where +
-          ". Its most recent " + count + " tokens account for at least half the weight.");
+        btn.setAttribute("aria-label", ariaText);
         btn.addEventListener("pointerenter", e => {
           if (e.pointerType === "mouse" && !timer && !table.contains(document.activeElement)) select(btn);
         });
@@ -580,12 +602,11 @@
       if (timer) return stop();
       let col = 0;
       function step() {
-        // Lookback distances are zero based, so the median window includes the query.
         const row = bands.findIndex(b => heads[col].empMed < b.end);
         select(cells[row][col]);
         if (++col === heads.length) stop();
       }
-      sweep.textContent = "Pause";
+      sweep.textContent = ZH ? "暂停演示" : "Pause";
       sweep.setAttribute("aria-pressed", "true");
       timer = setInterval(step, 2000);
       step();
@@ -593,18 +614,24 @@
     document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
   }
 
-  // 2. FIGURE 1.1: 3-Panel 31-Block Empirical Starvation Explorer
-  // ==========================================================================
-
-  const STARVE_CAPTIONS = {
+  const STARVE_CAPTIONS = ZH ? {
     none:
-      "<strong>Poisson Init</strong> cuts same-token routing overlap from 87.9% to 42.1% in blocks 1–17. Across all 31 MoE blocks, the share of stalled expert parameters falls from 45.6% to 1.1%.",
+      "<strong>Poisson Init</strong> 将第 1–17 个 MoE 层的同词路由重合率从 87.9% 降至 42.1%，全部 31 个 MoE 层的路由专家停滞参数占比从 45.6% 降至 1.1%。",
     shortconv:
-      "<strong>ShortConv</strong> gives experts local context through a 3-gram convolution. The share of stalled expert parameters drops to 3.2% overall but stays at 30.8% in block 1.",
+      "<strong>ShortConv</strong> 借助 3-gram 因果卷积给 MoE 层补入局部上下文，全网专家平均停滞率降至 3.2%，但第 1 层仍有 30.8% 的专家参数停滞。",
     llal:
-      "<strong>LLAL</strong> reduces expert stalling to 0.1% overall. Routing overlap drops sharply after block 1, where the auxiliary loss is applied.",
+      "<strong>LLAL</strong> 靠第 1 层辅助 loss 将全网专家停滞率压至 0.1%，但第 1 层同词路由重合率仍达 78.4%，且架空了后续浅层专家。",
     poschannel:
-      "With <strong>PosChannel</strong>, 68.8% of expert parameters stall in block 1. That share falls below 10% by block 3."
+      "<strong>PosChannel</strong> 在第 1 层仍有 68.8% 的路由专家参数停滞，第 3 层之后停滞率才降至 10% 以下。"
+  } : {
+    none:
+      "<strong>Poisson Init</strong> cuts same-token routing overlap from 87.9% to 42.1% across blocks 1–17, and lowers stalled routed-expert parameters from 45.6% to 1.1% across all 31 MoE blocks.",
+    shortconv:
+      "<strong>ShortConv</strong> supplies local context via a 3-gram convolution, lowering stalled expert parameters to 3.2% overall while leaving 30.8% stalled in block 1.",
+    llal:
+      "<strong>LLAL</strong> cuts expert stalling to 0.1% overall, while routing overlap stays at 78.4% in block 1 and drops sharply in subsequent blocks.",
+    poschannel:
+      "With <strong>PosChannel</strong>, 68.8% of expert parameters still stall in block 1 before falling below 10% from block 3 onward."
   };
 
   function depthLayout(w) {
@@ -621,9 +648,9 @@
     const { ctx, w, h } = setupCanvas(canvas);
     const pal = palette();
     const panels = [
-      { key: "overlap", title: "Same-token top-8 overlap", unit: "%", min: 20, max: 100, ticks: [20, 60, 100] },
-      { key: "stalled", title: "Stalled expert parameters", unit: "%", min: 0, max: 100, ticks: [0, 50, 100] },
-      { key: "norm", title: "Relative expert weight norm", unit: "×", min: 0.8, max: 3.3, ticks: [1, 2, 3] }
+      { key: "overlap", title: ZH ? "同词 Top-8 路由重合率" : "Same-token top-8 overlap", unit: "%", min: 20, max: 100, ticks: [20, 60, 100] },
+      { key: "stalled", title: ZH ? "路由专家参数停滞率" : "Stalled expert parameters", unit: "%", min: 0, max: 100, ticks: [0, 50, 100] },
+      { key: "norm", title: ZH ? "专家相对权重范数" : "Relative expert weight norm", unit: "×", min: 0.8, max: 3.3, ticks: [1, 2, 3] }
     ];
     const { stacked, gap, col, left, plot } = depthLayout(w);
     const row = stacked ? (h - 2 * gap) / 3 : h;
@@ -671,7 +698,6 @@
         }
       }
 
-      // Connect the measured values directly, preserving the transition at B20.
       const paintOrder = ov === "none" ? series : [series[0], series[2], series[1]];
       for (const s of paintOrder) {
         const points = EMPIRICAL_5B[s.key][panel.key].map((v, j) => [x(j + 1), y(v)]);
@@ -684,10 +710,6 @@
       }
     });
   }
-
-  // ==========================================================================
-  // 3. FIGURE 3.1: Live Float64 Frullani Kernel & 116x Variance Matching
-  // ==========================================================================
 
   const variancePadding = { left: 36, right: 9 };
 
@@ -713,7 +735,6 @@
     const cLeg = document.getElementById("cauchyLeg");
     if (cLeg) cLeg.style.display = state.kShowCauchy ? "inline-flex" : "none";
 
-    // Show the measured kernel and target without an area fill masking the tails.
     {
       const { ctx, w, h } = setupCanvas(kCanvas);
       const left = 43, right = 16, top = 52, bottom = h - 47;
@@ -738,8 +759,10 @@
       const max = niceCeil3(peak);
       const y = p => bottom - p * (bottom - top) / max;
       const scale = cur.tau.toFixed(cur.tau < 10 ? 2 : cur.tau < 1000 ? 1 : 0);
-      label(ctx, "Attention weight · head " + hIdx, 0, 9, pal.ink, "left", 14, 600);
-      label(ctx, "τ = " + scale + "     Median Δ = " + cur.empMed + "     TV = " + cur.tv.toFixed(2),
+      label(ctx, ZH ? "初始位置注意力权重 · 第 " + hIdx + " 号头" : "Attention weight · head " + hIdx, 0, 9, pal.ink, "left", 13.5, 600);
+      label(ctx, ZH
+        ? "τ = " + scale + "     中位距离 Δ = " + cur.empMed + "     TV = " + cur.tv.toFixed(2)
+        : "τ = " + scale + "     Median Δ = " + cur.empMed + "     TV = " + cur.tv.toFixed(2),
         0, 29, pal.muted, "left", 12);
       for (let i = 0; i <= 3; i++) {
         const val = max * i / 3;
@@ -759,10 +782,12 @@
       }
       const ticks = useLog ? [0, 1, 10, 100, 1000, 4095] : [0, 2, 4, 8, 12, 16];
       for (const t of ticks) label(ctx, String(t), x(t), bottom + 15, pal.muted, "center");
-      label(ctx, useLog ? "Tokens back · log scale" : "Tokens back", left + width / 2, h - 10, pal.muted, "center", 12);
+      label(ctx, ZH
+        ? (useLog ? "回看距离 Δ（对数刻度）" : "回看距离 Δ（tokens）")
+        : (useLog ? "Tokens back · log scale" : "Tokens back"),
+        left + width / 2, h - 10, pal.muted, "center", 12);
     }
 
-    // Every bar is a head. The same padding is used when picking a bar.
     {
       const { ctx, w, h } = setupCanvas(vCanvas);
       const { left, right } = variancePadding;
@@ -772,8 +797,9 @@
       const logMin = -0.8;
       const logMax = Math.max(2.45, Math.log10(Math.max(...heads.map(head => head.varRaw))) + 0.1);
       const y = v => bottom - (Math.log10(v) - logMin) * (bottom - top) / (logMax - logMin);
-      label(ctx, "Residual variance by head", 0, 9, pal.ink, "left", 14, 600);
-      label(ctx, "Head " + hIdx + "     " + cur.varRaw.toFixed(cur.varRaw < 10 ? 2 : 1) + "× → " + cur.varScaled.toFixed(2) +
+      label(ctx, ZH ? "各头写入残差流的相对方差" : "Residual variance by head", 0, 9, pal.ink, "left", 13.5, 600);
+      label(ctx, (ZH ? "第 " + hIdx + " 号头     " : "Head " + hIdx + "     ") +
+        cur.varRaw.toFixed(cur.varRaw < 10 ? 2 : 1) + "× → " + cur.varScaled.toFixed(2) +
         "×     γ = " + cur.gamma.toFixed(3), 0, 29, pal.muted, "left", 12);
       for (const v of [1, 10, 100]) gridRow(ctx, pal, left, y(v), width, v + "×");
       heads.forEach((head, i) => {
@@ -794,35 +820,54 @@
         dot(ctx, cx, py, radius + 0.8, pal.paper);
         dot(ctx, cx, py, radius, pal.accent);
       });
-      label(ctx, "Bars before scaling · dots after scaling", left + width / 2, h - 10, pal.muted, "center", 12);
+      label(ctx, ZH
+        ? "柱高：缩放前 · 圆点：γ 缩放后（点击切换头）"
+        : "Bars before scaling · dots after scaling",
+        left + width / 2, h - 10, pal.muted, "center", 12);
     }
 
-    // Dynamic prose caption
     const cap = document.getElementById("kernelCaption");
     const tauStr = cur.tau < 10 ? cur.tau.toFixed(2) : cur.tau.toFixed(0);
-    if (alpha <= 1.0) {
-      cap.innerHTML =
-        `At &alpha; = ${alpha.toFixed(1)}, the continuous kernel has infinite mass over an unbounded context. In this ${T.toLocaleString("en-US")}-token example, the median distance is ${cur.empMed.toLocaleString("en-US")} tokens back.`;
-    } else if (alpha !== 2) {
-      const side = alpha < 2.0 ? "beyond" : "within";
-      cap.innerHTML =
-        `At &alpha; = ${alpha.toFixed(1)}, more than half the mass of the untruncated continuous kernel falls ${side} &tau;<sub>${hIdx}</sub> = ${tauStr}. The median distance here is ${cur.empMed.toLocaleString("en-US")} tokens back.`;
-    } else if (cauchy) {
-      cap.innerHTML =
-        `For head ${hIdx} (P = ${P}), the total variation distance to each sampled target is ${cur.tv.toFixed(2)} for Poisson Init and ${cauchy.tv.toFixed(2)} for shifted Cauchy. In our training runs, their validation losses at step 6,000 were 2.9394 and 2.9382 nats, respectively.`;
+    if (ZH) {
+      if (alpha <= 1.0) {
+        cap.innerHTML =
+          `当 &alpha; = ${alpha.toFixed(1)} &le; 1 时，无限上下文上的连续核积分发散；在当前 ${T.toLocaleString("en-US")} token 窗口中，中位回看距离为 ${cur.empMed.toLocaleString("en-US")} 个 token。`;
+      } else if (alpha !== 2) {
+        const side = alpha < 2.0 ? "落在 &tau;<sub>" + hIdx + "</sub> = " + tauStr + " 以外" : "收缩到 &tau;<sub>" + hIdx + "</sub> = " + tauStr + " 以内";
+        cap.innerHTML =
+          `当 &alpha; = ${alpha.toFixed(1)} 时，未截断连续核过半的权重质量${side}；当前有限窗口下的中位回看距离为 ${cur.empMed.toLocaleString("en-US")} 个 token。`;
+      } else if (cauchy) {
+        cap.innerHTML =
+          `对第 ${hIdx} 号头（P = ${P}），Poisson Init 与平移柯西核相对各自连续采样目标的总变差距离分别为 ${cur.tv.toFixed(2)} 和 ${cauchy.tv.toFixed(2)}（6,000 步验证损失分别为 2.9394 与 2.9382 nats）。`;
+      } else {
+        const planeTag = P === 16 ? "" : `（P = ${P}）`;
+        const varNote = cur.varRaw > 1.0
+          ? `将该头对应的 <em>W</em><sub><em>o</em></sub> 权重切片乘以 &gamma;<sub>${hIdx}</sub> = ${cur.gamma.toFixed(3)} 后，初始残差方差从均匀参考值的 ${cur.varRaw.toFixed(1)} 倍对齐至 1.00 倍。`
+          : `该头初始方差已不高于均匀注意力参考值（&gamma;<sub>${hIdx}</sub> = 1.000），无需缩小权重。`;
+        cap.innerHTML =
+          `第 ${hIdx} 号头${planeTag}的离散 RoPE 分布与目标泊松核的总变差距离为 ${cur.tv.toFixed(2)}。${varNote}`;
+      }
     } else {
-      const planeTag = P === 16 ? "" : ` (P = ${P})`;
-      const varNote = cur.varRaw > 1.0
-        ? `Scaling <em>W</em><sub><em>o</em></sub> by ${cur.gamma.toFixed(3)} brings the estimated variance from ${cur.varRaw.toFixed(1)}&times; to 1.00&times; the uniform reference.`
-        : `This head needs no rescaling because its estimated variance is already at or below the uniform reference.`;
-      cap.innerHTML =
-        `For head ${hIdx}${planeTag}, the total variation distance to the sampled target is ${cur.tv.toFixed(2)}. ${varNote}`;
+      if (alpha <= 1.0) {
+        cap.innerHTML =
+          `At &alpha; = ${alpha.toFixed(1)}, the continuous kernel has infinite mass over an unbounded context. In this ${T.toLocaleString("en-US")}-token window, the median distance is ${cur.empMed.toLocaleString("en-US")} tokens back.`;
+      } else if (alpha !== 2) {
+        const side = alpha < 2.0 ? "beyond" : "within";
+        cap.innerHTML =
+          `At &alpha; = ${alpha.toFixed(1)}, more than half the weight of the untruncated continuous kernel falls ${side} &tau;<sub>${hIdx}</sub> = ${tauStr}. The median distance here is ${cur.empMed.toLocaleString("en-US")} tokens back.`;
+      } else if (cauchy) {
+        cap.innerHTML =
+          `For head ${hIdx} (P = ${P}), total variation distance to each sampled target is ${cur.tv.toFixed(2)} for Poisson Init and ${cauchy.tv.toFixed(2)} for shifted Cauchy (step-6,000 validation losses: 2.9394 and 2.9382 nats).`;
+      } else {
+        const planeTag = P === 16 ? "" : ` (P = ${P})`;
+        const varNote = cur.varRaw > 1.0
+          ? `Scaling its slice of <em>W</em><sub><em>o</em></sub> by ${cur.gamma.toFixed(3)} brings estimated variance from ${cur.varRaw.toFixed(1)}&times; to 1.00&times; the uniform reference.`
+          : `This head needs no rescaling because its estimated variance is already at or below the uniform reference.`;
+        cap.innerHTML =
+          `For head ${hIdx}${planeTag}, total variation distance to the sampled target is ${cur.tv.toFixed(2)}. ${varNote}`;
+      }
     }
   }
-
-  // ==========================================================================
-  // 4. FIGURE 4.1: 5-Method × 31-Block Matrix + Coupled 5k–20k Validation Loss
-  // ==========================================================================
 
   function buildMatrixDOM() {
     const host = document.getElementById("matrixRows");
@@ -838,7 +883,9 @@
       btn.setAttribute("aria-pressed", key === state.selectedMethod ? "true" : "false");
       btn.setAttribute(
         "aria-label",
-        `${m.label}: ${m.attnActive} of 31 attention layers active, 20k validation loss ${m.losses4to20[m.losses4to20.length - 1].toFixed(4)} nats`
+        ZH
+          ? `${m.label}：31 个 MoE 层中有 ${m.attnActive} 层注意力活跃，20k 验证损失 ${m.losses4to20[m.losses4to20.length - 1].toFixed(4)} nats`
+          : `${m.label}: ${m.attnActive} of 31 attention layers active, 20k validation loss ${m.losses4to20[m.losses4to20.length - 1].toFixed(4)} nats`
       );
 
       const nameSpan = document.createElement("span");
@@ -854,7 +901,9 @@
           "m-cell" +
           (v === 1 ? " on" : v === 2 ? " strong" : "") +
           (i === 2 || i === 10 || i === 19 ? " gap" : "");
-        c.title = `${m.label} · Block B${i + 1}: ${v === 0 ? "inactive (<0.005 nats)" : v === 2 ? "ΔL ≥ 0.05 nats" : "active (≥0.005 nats)"}`;
+        c.title = ZH
+          ? `${m.label} · 第 B${i + 1} 层：${v === 0 ? "未达活跃阈值 (<0.005 nats)" : v === 2 ? "强活跃 (ΔL ≥ 0.05 nats)" : "活跃 (ΔL ≥ 0.005 nats)"}`
+          : `${m.label} · Block B${i + 1}: ${v === 0 ? "inactive (<0.005 nats)" : v === 2 ? "ΔL ≥ 0.05 nats" : "active (≥0.005 nats)"}`;
         cellsDiv.appendChild(c);
       }
 
@@ -886,7 +935,7 @@
     const { ctx, w, h } = setupCanvas(canvas);
     const pal = palette();
     const narrow = w < 520;
-    const left = 35, right = w - (narrow ? 14 : 82);
+    const left = 35, right = w - (narrow ? 14 : 86);
     const top = narrow ? 38 : 13, bottom = h - 46;
     const x = step => left + (step - 4) * (right - left) / 16;
     const y = loss => top + (3.16 - loss) * (bottom - top) / 0.48;
@@ -913,11 +962,12 @@
       gridRow(ctx, pal, left, y(v), right - left, v.toFixed(2));
     }
     const mx = x(match.interceptStep), my = y(match.interceptLoss);
-    // Keep the reported crossing legible when it is close to a regular tick.
     for (const tick of LOSS_TICKS) {
       if (Math.abs(x(tick) - mx) >= 32) label(ctx, tick + "k", x(tick), bottom + 16, pal.muted, "center");
     }
-    label(ctx, narrow ? "Training steps" : "Training steps · 0.26M tokens per step",
+    label(ctx, ZH
+      ? (narrow ? "训练步数" : "训练步数（每步约 26.2 万 tokens）")
+      : (narrow ? "Training steps" : "Training steps · 0.26M tokens per step"),
       (left + right) / 2, h - 9, pal.muted, "center", 12);
 
     const checkpoints = key => EMPIRICAL_5B[key].losses4to20.map((loss, i) => [x(STEPS_K[i]), y(loss)]);
@@ -925,8 +975,6 @@
     for (const key of others) {
       if (key !== selected) stroke(ctx, checkpoints(key), pal.faint, pal.faintWidth);
     }
-    // The reported match is measured separately from the checkpoint ticks.
-    // Label its step on the axis without implying an interpolated loss.
     stroke(ctx, [[mx, bottom + 3], [mx, my], [right, my]], pal.reference, 0.95, [2, 3]);
     label(ctx, match.interceptStep + "k", mx, bottom + 16, pal.accent, "center", 11.5, 600);
     let previousY = -Infinity;
@@ -946,10 +994,6 @@
     document.getElementById("matchNote").textContent = match.interceptText;
     document.getElementById("lossCaption").innerHTML = match.story;
   }
-
-  // ==========================================================================
-  // Syntax Highlighting, Copy, Scroll-Spy TOC & Event Wiring
-  // ==========================================================================
 
   function escapeHtml(s) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1003,7 +1047,7 @@
         const done = () => {
           clearTimeout(resetTimer);
           btn.classList.add("copied");
-          btn.textContent = "Copied";
+          btn.textContent = ZH ? "已复制" : "Copied";
           resetTimer = setTimeout(() => {
             btn.classList.remove("copied");
             btn.textContent = orig;
@@ -1051,7 +1095,6 @@
   }
 
   function boot() {
-    // Theme toggle
     const syncThemeUI = () => {
       const dark = isDark();
       document.getElementById("themeToggle").setAttribute("aria-pressed", dark ? "true" : "false");
@@ -1072,7 +1115,6 @@
     initOverview(heads);
     initHeadMap(heads);
 
-    // Figure 1.1 controls & pointer hover/scrub
     document.querySelectorAll("[data-overlay]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.starveOverlay = btn.getAttribute("data-overlay");
@@ -1118,7 +1160,6 @@
       }
     });
 
-    // Figure 3.1 controls & variance bar click
     document.getElementById("kHeadSlider").addEventListener("input", (e) => {
       state.kHead = Number(e.target.value);
       drawKernelLab();
@@ -1165,7 +1206,6 @@
 
     if (document.fonts) document.fonts.ready.then(renderAll);
 
-    // Synchronous container ResizeObserver eliminates anamorphic canvas squishing on mobile/viewport transitions
     if (typeof ResizeObserver !== "undefined") {
       let rafId = 0;
       const ro = new ResizeObserver(() => {

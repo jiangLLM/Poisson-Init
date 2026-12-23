@@ -4,19 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Poisson-Kernel Attention Initialization for Sparse MoE Pretraining</title>
-  <meta name="description" content="Poisson Init gives attention heads different context ranges at initialization. Our 5B sparse MoE matches the baseline validation loss with 39% fewer training tokens.">
+  <meta name="description" content="Poisson Init staggers initial lookback windows across attention heads in every layer, preventing shallow expert starvation and matching baseline validation loss with 39% fewer training tokens.">
 
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121925" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://jiangwu.io/Poisson-Init/">
+  <link rel="alternate" hreflang="en" href="https://jiangwu.io/Poisson-Init/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://jiangwu.io/Poisson-Init/zh.html">
+  <link rel="alternate" hreflang="x-default" href="https://jiangwu.io/Poisson-Init/">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 
   <!-- OpenGraph / Twitter -->
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Poisson Init">
   <meta property="og:title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
-  <meta property="og:description" content="Poisson Init gives attention heads different context ranges at initialization. Our 5B sparse MoE matches the baseline validation loss with 39% fewer training tokens.">
+  <meta property="og:description" content="Poisson Init staggers initial lookback windows across attention heads in every layer, preventing shallow expert starvation and matching baseline validation loss with 39% fewer training tokens.">
   <meta property="og:url" content="https://jiangwu.io/Poisson-Init/">
   <meta property="og:image" content="https://jiangwu.io/Poisson-Init/assets/og-image.png">
   <meta property="og:image:type" content="image/png">
@@ -25,7 +28,7 @@
   <meta property="og:image:alt" content="Poisson-Kernel Attention Initialization multi-scale lookback windows and 5B sparse MoE pretraining results">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Poisson-Kernel Attention Initialization for Sparse MoE Pretraining">
-  <meta name="twitter:description" content="Poisson Init gives attention heads different context ranges at initialization. Our 5B sparse MoE matches the baseline validation loss with 39% fewer training tokens.">
+  <meta name="twitter:description" content="Poisson Init staggers initial lookback windows across attention heads in every layer, preventing shallow expert starvation and matching baseline validation loss with 39% fewer training tokens.">
   <meta name="twitter:image" content="https://jiangwu.io/Poisson-Init/assets/og-image.png">
   <meta name="twitter:image:alt" content="Poisson-Kernel Attention Initialization multi-scale lookback windows and 5B sparse MoE pretraining results">
 
@@ -47,6 +50,7 @@
     "headline": "Poisson-Kernel Attention Initialization for Sparse MoE Pretraining",
     "description": "Closed-form, hyperparameter-free multi-scale RoPE attention initialization based on the half-plane Poisson kernel for sparse Mixture-of-Experts pretraining.",
     "url": "https://jiangwu.io/Poisson-Init/",
+    "inLanguage": "en",
     "author": [
       {"@type": "Person", "name": "Jiang Wu"},
       {"@type": "Person", "name": "Yutong Song"},
@@ -78,99 +82,92 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
         onerror="this.onerror=null;this.href='https://unpkg.com/katex@0.16.11/dist/katex.min.css';">
-  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body data-paper="Poisson Init">
   <a href="#main-content" class="skip-link">Skip to article</a>
 
   <header class="paper" id="top">
-    <button id="themeToggle" type="button" aria-label="Toggle dark mode" aria-pressed="false" title="Change reading theme">
-      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
-        <path d="M10 2a8 8 0 0 0 0 16Z" fill="currentColor"/>
-      </svg>
-    </button>
-    <h1>Poisson Init</h1>
-    <p class="standfirst">
-      Poisson Init gives attention heads different context ranges at initialization.
-      <span>Our 5B sparse MoE matched the baseline&rsquo;s final validation loss with <a href="#sec-results">39% fewer training tokens</a>.</span>
-    </p>
-    <figure class="opening" aria-labelledby="question">
-      <div id="boards"></div>
-      <label class="head-control">
-        <span aria-hidden="true">0</span>
-        <input id="overviewHead" type="range" min="0" max="15" step="1" value="3"
-               aria-label="Middle attention head" aria-controls="boards">
-        <span aria-hidden="true">15</span>
-      </label>
-      <p class="overview-share">Each percentage shows how much attention token 16 pays to tokens 15 and 16 combined.</p>
-      <noscript>In a 16-token sequence, the last two tokens receive 71.2% of head 0’s attention, 26.7% of head 3’s and 12.5% of head 15’s.</noscript>
-      <figcaption>
-        <div class="board-tools">
-          <h2 id="question">How far back does each head look?</h2>
-          <div class="switch" role="group" aria-label="Compare attention patterns">
-            <button id="uniform" type="button" aria-pressed="false">Uniform</button>
+    <div class="paper-inner">
+      <div class="page-tools">
+        <a class="language-link" href="zh.html" lang="zh-Hans" hreflang="zh-Hans" title="阅读中文版">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.25" ry="9.5"/><path d="M2.5 12h19"/>
+          </svg>中文</a>
+        <button id="themeToggle" type="button" aria-label="Toggle dark mode" aria-pressed="false" title="Change reading theme">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M10 2a8 8 0 0 0 0 16Z" fill="currentColor"/>
+          </svg>
+        </button>
+      </div>
+      <h1>Poisson Init</h1>
+    </div>
+    <figure class="opening" aria-label="Step-zero causal attention across heads">
+      <div class="paper-inner">
+        <div id="boards"></div>
+        <label class="head-control">
+          <span aria-hidden="true">0</span>
+          <input id="overviewHead" type="range" min="0" max="15" step="1" value="3"
+                 aria-label="Middle attention head" aria-controls="boards">
+          <span aria-hidden="true">15</span>
+        </label>
+        <noscript>In a 16-token sequence, the last two tokens receive 71.2% of head 0’s attention, 26.7% of head 3’s and 12.5% of head 15’s.</noscript>
+      </div>
+      <figcaption class="opening-caption-grid">
+        <div class="opening-bar">
+          <p class="opening-meta">Step-0 causal attention; percentages show weight from token 16 on tokens 15–16 &middot; <a href="#head-map">All 16 heads</a></p>
+          <div class="switch" role="group" aria-label="Compare initialization patterns">
+            <button id="uniform" type="button" aria-pressed="false">Standard</button>
             <button id="poisson" type="button" aria-pressed="true">Poisson Init</button>
           </div>
         </div>
-        <p class="instructions">Taller blocks mean more attention. <span id="overviewNote">Drag the slider to change the middle head.</span> <a href="#head-map">Explore all 16 heads</a></p>
       </figcaption>
     </figure>
-    <div class="credits">
-      <div class="author-group">
-        <h3>Authors</h3>
-        <div class="byline">
-          <span>Jiang Wu<sup>*</sup></span>, <span>Yutong Song<sup>*</sup></span>, <span>Hongbo Wang</span>, <span>Guanghe Cao</span>, <span>Jeff Lei Liang</span>
-          <small><sup>*</sup>Equal contribution</small>
-        </div>
-      </div>
-      <div><h3>Preprint</h3><a href="https://arxiv.org/abs/2612.12933">arXiv:2612.12933</a><small>December 2026</small></div>
-      <nav class="resources" aria-label="Paper resources">
-        <h3>Resources</h3><a href="https://arxiv.org/pdf/2612.12933">Paper</a><a href="https://github.com/jiangLLM/Poisson-Init">GitHub</a><a href="#sec-citation">BibTeX</a>
-      </nav>
-    </div>
   </header>
 
   <div class="content-grid" id="article-start">
     <nav class="toc-rail" aria-label="On this page">
       <div class="toc-heading">Contents</div>
       <ul class="toc-list" id="tocList">
-        <li><a href="#sec-pathology" class="active" aria-current="location">1. Stalled experts</a></li>
-        <li><a href="#sec-saddle">2. Flat attention</a></li>
-        <li><a href="#sec-method">3. Poisson Init</a></li>
-        <li><a href="#sec-code">4. PyTorch integration</a></li>
-        <li><a href="#sec-citation">Citation</a></li>
+        <li><a href="#sec-pathology" class="active" aria-current="location">1. Expert starvation</a></li>
+        <li><a href="#sec-saddle">2. Why it happens</a></li>
+        <li><a href="#sec-method">3. How we fix it</a></li>
+        <li><a href="#sec-results">4. Results</a></li>
+        <li><a href="#sec-code">5. PyTorch integration</a></li>
+        <li><a href="#sec-citation">Paper &amp; citation</a></li>
       </ul>
     </nav>
 
     <main id="main-content" class="prose-main">
     <article class="prose">
       <!-- ==================================================================
-           1. SILENT SHALLOW STARVATION
+           1. EXPERT STARVATION UNDER BALANCED ROUTING
            ================================================================== -->
-      <p class="lead">An expert can receive plenty of tokens and still stop learning. What if the attention layer feeding it has yet to learn which tokens matter?</p>
-      <h2 id="sec-pathology">1. When experts stop learning</h2>
+      <p class="lead">Fine-grained sparse Mixture-of-Experts (MoE) models place hundreds of routed experts in each layer and activate only a handful per token. When training these models, practitioners primarily guard against routing collapse, where tokens crowd into a few experts and leave the rest unused. Once tokens spread evenly across experts and training loss falls smoothly, every routed expert is assumed to be learning.</p>
+      <h2 id="sec-pathology">1. Expert starvation under balanced routing</h2>
 
       <p>
-        In our baseline run, the loss kept falling and the router spread tokens roughly evenly across experts. Yet in the first MoE block, <strong>89% of the routed experts&rsquo; parameters had stalled</strong> by step 20,000. We count a parameter as stalled when the running root mean square of its gradient falls below AdamW&rsquo;s \(\epsilon = 10^{-8}\).
-      </p>
-      <p>
-        Would the router pick different experts for <em>bank</em> in &ldquo;river bank&rdquo; and &ldquo;savings bank&rdquo;? Across the first 17 MoE blocks, the router&rsquo;s top eight choices for the same token in different contexts overlapped by 88% on average.
-        <span class="sn">In MiMo-V2.5-Pro, gate scales in layers 1&ndash;15 are 1.8&ndash;4.5&times; smaller than in deeper layers. In Qwen3.5-35B-A3B, early MoE layers show a roughly twofold dip in weight norms.</span>
+        Open-weight fine-grained MoE checkpoints such as <strong>Qwen3.5-35B-A3B</strong> and <strong>MiMo-V2.5-Pro</strong> tell a different story. Their routed experts in shallow layers carry only half to one-quarter the weight magnitude of those in deeper layers. Worse, in layer 1 of MiMo-V2.5-Pro, individual expert weight matrices collapse toward rank one and align closely with one another, leaving hundreds of routed experts with little specialization.
+        <span class="sn">In MiMo-V2.5-Pro, quantization scales of expert gate projections in layers 1&ndash;15 are 1.8&ndash;4.5&times; smaller than in deeper layers. In layer 1, the top singular value holds 58.7% of each expert matrix&rsquo;s energy and mean inter-expert cosine similarity reaches \(|\cos| = 0.43\), compared with 16.5% and 0.03 in layer 25.</span>
       </p>
 
       <p>
-        To test whether stalling was an optimizer artifact, we lowered AdamW&rsquo;s \(\epsilon\) for the routed experts. Their weight norms recovered, but validation loss barely changed. What information were the experts missing?
+        Released checkpoints capture only the end of training, not how this degradation unfolds. To trace these dynamics directly, we pretrained a 32-layer 5B sparse MoE from scratch, with a dense layer 0 and MoE layers 1&ndash;31 that route each token to 8 of 512 experts. Throughout training, <strong>511</strong> of the 512 experts in layer 1 continued to receive tokens, ruling out routing collapse. Yet by step 20,000, running gradient magnitudes had fallen below AdamW&rsquo;s denominator floor \(\epsilon = 10^{-8}\) across <strong>89% of layer-1 expert parameters</strong>, halting effective updates while weight decay shrank the weights below their initial scale. We call this early halt of learning under balanced routing <strong>shallow expert starvation</strong>.
+      </p>
+
+      <p>
+        This stall extends well beyond layer 1. By step 20,000, 45.6% of routed expert parameters across the network have stalled, and shallow attention branches sit largely dormant alongside them. Under single-branch masking, which counts a branch as <strong>active</strong> when zeroing it raises validation loss by at least 0.005 nats, <strong>16</strong> of the first 19 MoE layers have inactive attention. These stalled experts and inactive attention branches still consume full memory bandwidth and FLOPs during training and inference. Because expert starvation manifests through AdamW&rsquo;s \(\epsilon\) floor and shrinking weights, it is tempting to tune \(\epsilon\) or constrain weight norms, yet such symptom-level fixes do not restore learning. Lowering \(\epsilon\) by 25&times; for routed experts restores their weight norms without improving validation loss, while locking expert norms as in <strong>Marin-Snowball-67B-A2B</strong> merely shifts pressure onto shallow routers and attention gates, inflating their norms by 4&ndash;24&times;. With optimizer and norm tuning unable to revive shallow experts, frontier systems such as <strong>DeepSeek-V3</strong> and <strong>Kimi K2</strong> instead replace their earliest blocks with dense layers, while other designs add local convolutions or early auxiliary losses.
       </p>
 
       <details class="explain">
-        <summary>Why small gradients can stall an expert</summary>
-        <p>Each token updates only a few experts. AdamW divides the bias-corrected first moment by \(\sqrt{\hat{v}} + \epsilon\). When the running gradient RMS \(\sqrt{\hat{v}}\) falls below \(\epsilon\), the adaptive update can become so small that weight decay dominates.</p>
+        <summary>Why small gradients stall experts and shrink their weights</summary>
+        <p>Normally, AdamW normalizes each parameter&rsquo;s gradient using its running root mean square \(\sqrt{\hat{v}}\) via the denominator \(\sqrt{\hat{v}} + \epsilon\) (default \(\epsilon = 10^{-8}\)), keeping update sizes roughly invariant when gradients shrink. Under 8-of-512 sparse routing, however, each expert processes only a small fraction of tokens per batch, scaling down its batch gradient. Once backpropagated signals in shallow layers also weaken, \(\sqrt{\hat{v}}\) falls well below \(\epsilon\), so the constant \(\epsilon\) dominates the denominator and gradient updates nearly vanish. Meanwhile, decoupled weight decay shrinks parameters at a fixed rate regardless of gradient size, pulling expert norms below their initial values. This stall is permanent, not merely a slow warmup under sparse traffic: extending training to 90,000 steps (23.6B tokens) still leaves 88.9% of layer-1 expert parameters stalled, virtually unchanged from 89% at step 20,000.</p>
       </details>
 
       <figure class="viz">
         <div class="viz-question"><span class="fig-num">Figure 1.</span> Expert starvation across depth</div>
-        <div class="viz-sub">5B sparse MoE at step 20k. Shading marks blocks 20–31. Hover or tap for values.</div>
+        <div class="viz-sub">5B sparse MoE at step 20,000. Shading marks blocks 20&ndash;31. Hover or tap for values.</div>
         <div class="viz-legend" id="starveLegend">
           <span class="viz-legend-item"><span class="viz-swatch baseline" aria-hidden="true"></span>Standard RoPE (Base)</span>
           <span class="viz-legend-item"><span class="viz-swatch poisson" aria-hidden="true"></span>Poisson Init</span>
@@ -178,7 +175,7 @@
         </div>
         <canvas id="starveCanvas" class="viz-canvas" role="img" aria-label="Three-panel step-20k layerwise comparison of routing overlap, stalled parameters, and expert weight norms across 31 MoE blocks"></canvas>
         <p class="viz-caption" id="starveCaption">
-          <strong>Poisson Init</strong> cuts same-token routing overlap from 87.9% to 42.1% in blocks 1–17. Across all 31 MoE blocks, the share of stalled expert parameters falls from 45.6% to 1.1%.
+          <strong>Poisson Init</strong> cuts same-token routing overlap from 87.9% to 42.1% across blocks 1&ndash;17, and lowers stalled routed-expert parameters from 45.6% to 1.1% across all 31 MoE blocks.
         </p>
         <div class="viz-controls" role="group" aria-label="Compare baseline overlay against Base and Poisson Init">
           <span style="font-size:12.5px;font-weight:600;color:var(--muted-color);">Add a baseline:</span>
@@ -190,43 +187,41 @@
       </figure>
 
       <!-- ==================================================================
-           2. UPSTREAM ROOT CAUSE: ROPE'S (0, 0) POSITIONAL SADDLE
+           2. WHY DOES THIS HAPPEN?
            ================================================================== -->
-      <h2 id="sec-saddle">2. Why attention stays flat</h2>
+      <h2 id="sec-saddle">2. Why does this happen?</h2>
 
       <p>
-        An expert sees one token at a time. To distinguish the two senses of <em>bank</em>, it needs attention to bring in cues like <em>river</em> or <em>savings</em>. With standard bias-free rotary position embeddings (RoPE), every position starts with the same expected attention score. Nearby words have no built-in advantage.
+        Shallow experts starve because MoE routers and experts act on one token vector at a time, with no direct access to surrounding words. Distinguishing <em>bank</em> in <em>&ldquo;river bank&rdquo;</em> from <em>&ldquo;savings bank&rdquo;</em> therefore depends on upstream attention mixing in neighboring context first. When shallow attention stays largely inactive, a token&rsquo;s representation entering shallow MoE layers barely changes from one sentence to the next. As a result, across the first 17 MoE layers under standard pretraining, the top-8 experts selected for the same token in different contexts overlap by <strong>88%</strong> on average. Receiving nearly identical inputs for each token, those routed experts fit a static single-token mapping within the first few thousand steps and then run out of useful gradient signal.
       </p>
       <p>
-        In our runs, deeper layers learned to pick out nearby tokens first. Once they supplied that context through the residual stream, earlier layers had less incentive to learn the same skill. Our analysis suggests that this <strong>competition between layers</strong> can leave shallow experts with little more than token identity to work with.
+        One step further upstream, shallow attention stays inactive because of standard <strong>RoPE attention initialization</strong>, where Query and Key projections use zero-mean random weights with either no bias or zero-initialized biases. Because RoPE encodes relative distance by rotating Query and Key before their dot product, forming a content-independent preference for nearby tokens requires a nonzero component shared across tokens on both sides. Under zero-mean initialization, both shared components vanish in expectation at step 0, setting their positional product to \(0 \times 0\). Because each side&rsquo;s positional gradient scales with the other, every head starts with uniform attention over the sequence at a zero-gradient <strong>positional saddle point</strong>. Finite-width fluctuations slightly perturb this saddle, and because residual updates amplify token-shared input signals with depth, deeper attention layers escape first and write local context into the residual stream. Once deeper layers supply that local context for prediction, shallow layers gain little loss reduction from extracting it as well. Shallow attention gradients therefore drop by 20&ndash;31&times;, leaving those heads stranded in flat, inactive distributions.
       </p>
 
       <details class="explain">
-        <summary>Why adding zero-initialized biases does little</summary>
-        <p>RoPE turns shared components of the queries and keys, \(\bar{q}_l = W_{q,l}\bar{x}_l\) and \(\bar{k}_l = W_{k,l}\bar{x}_l\), into a distance-dependent score. The score is bilinear, so its gradient vanishes when both components are zero. Adding biases initialized to zero leaves the same saddle point.</p>
-        <p>Near the saddle, positional alignment grows at a rate proportional to \(\chi_l g_l \ln(T)/T\). As deeper attention captures local context, the utility \(g_l\) of learning it earlier can fall before the shared input coupling \(\chi_l\) grows strong enough.</p>
+        <summary>Why standard RoPE, even with zero-initialized biases, starts at a (0, 0) positional saddle</summary>
+        <p>In each layer under standard RoPE, a content-independent positional score for relative distance \(\Delta\) comes from rotating and taking the inner product of the token-shared components \(\bar{q}_l = W_{q,l}\bar{x}_l\) and \(\bar{k}_l = W_{k,l}\bar{x}_l\) projected from the layer&rsquo;s sequence mean \(\bar{x}_l\). Because this positional score is bilinear in \(\bar{q}_l\) and \(\bar{k}_l\), each side&rsquo;s gradient scales with the other. At the expected zero-mean state \((\bar{q}_l, \bar{k}_l) = (0, 0)\), this product evaluates to \(0 \times 0\) and positional gradients with respect to both projections vanish. Adding zero-initialized biases leaves \((\bar{q}_l, \bar{k}_l) = (0, 0)\) at step 0, so initial bias gradients vanish as well and the positional saddle remains intact.</p>
+        <p>Escaping this saddle in finite-width networks relies on small random fluctuations around \((0, 0)\). From there, positional alignment between the shared components grows at a rate proportional to \(\chi_l g_l \ln(T)/T\), where \(T\) is sequence length, \(\chi_l\) is token-shared input energy, and \(g_l\) is the marginal loss reduction from extracting local context. Deeper layers accumulate larger \(\chi_l\) along the residual stream, allowing them to form local attention and write local cues into the stream by step 500. Between steps 500 and 1,000, the marginal loss reduction \(g_l\) for shallow layers to extract those same cues collapses, so attention gradient RMS in layers 1&ndash;6 drops by 20&ndash;31&times;.</p>
       </details>
 
       <div class="callout">
-        <span class="callout-title">What if we give only the early layers a head start?</span>
-        In blocks 0&ndash;19, we initialized four heads per block to favor nearby tokens. At step 6,000, masking attention raised validation loss by at least 0.005 nats in just <strong>1 of the 12</strong> deeper blocks. When we gave every block the same head start, <strong>all 12</strong> met that threshold. This suggests that competition can work in both directions. <a href="https://arxiv.org/html/2612.12933#S4.T2">Table 2</a>
+        <span class="callout-title">What if only early layers get a head start?</span>
+        We can reverse this cross-layer race by giving only early layers a positional head start. Initializing 4 heads per layer to favor nearby positions in only the first 20 layers (layers 0&ndash;19), while leaving the last 12 (layers 20&ndash;31) at default initialization, cuts active deep attention layers from <strong>11 / 12</strong> in the baseline to <strong>1 / 12</strong> at step 6,000. Applying this positional initialization across all 32 layers restores all <strong>12 / 12</strong> deep layers. Because cross-layer competition along the residual stream runs in both directions, positional initialization must cover every layer. <a href="https://arxiv.org/html/2612.12933#S4.T2">Table 2</a>
       </div>
 
       <!-- ==================================================================
-           3. POISSON-KERNEL INITIALIZATION & VARIANCE MATCHING
+           3. HOW DO WE FIX IT?
            ================================================================== -->
-      <h2 id="sec-method">3. How Poisson Init works</h2>
+      <h2 id="sec-method">3. How do we fix it?</h2>
 
       <p>
-        In every layer, some heads start by looking just a few tokens back. Others can draw on thousands.
+        Escaping the \((0, 0)\) positional saddle requires breaking uniform attention at step 0. <strong>Poisson Init</strong> achieves this by staggering initial lookback windows across the heads in every layer, ranging from the nearest few tokens to hundreds or thousands, so each layer starts training with both sharp local focus and long-range context.
       </p>
       <p>
-        Poisson Init sets these ranges with two learnable biases before RoPE, one shared across keys and one specific to each query head. The spacing follows from RoPE&rsquo;s base and the number of heads, with no extra hyperparameters to tune.
-        <span class="sn">The biases add 544 parameters per block, or 17,408 in our 5B model.</span>
+        Concretely, we add a per-head Query bias and a shared Key bias, both learnable, immediately before RoPE rotation. After rotation, the inner product between these biases contributes a purely relative-distance score to the attention logits. We initialize these biases in closed form from RoPE&rsquo;s frequencies and the head count, requiring no extra hyperparameters while shaping each head&rsquo;s step-0 positional weights into a power-law <strong>Poisson kernel</strong> window. Once training begins, the biases update alongside the rest of the model, leaving heads free to adapt to context. Finally, because the biases enter before RoPE, the model architecture, training objective, and <code>FlashAttention</code> kernel remain untouched.
+        <span class="sn">In our 5B model, these biases add just 544 parameters per layer (17,408 across 32 layers). Sharing a single Key bias across heads also supports MHA, GQA, and shared-key MLA natively without duplicating keys, adding zero KV cache overhead at inference.</span>
       </p>
-      <p>
-        The initial positional weights approximate a <strong>Poisson kernel</strong> with a power-law tail. Far beyond a head&rsquo;s scale, doubling the distance cuts the kernel&rsquo;s weight to about a quarter. Heads can change their preferences as they train.
-      </p>
+
       <figure id="head-map" class="attention" aria-labelledby="mapTitle">
         <div class="map-body">
           <table id="headMap" aria-label="Share of initial attention by head and distance in tokens. U is uniform attention. Use the arrow keys to inspect cells.">
@@ -246,16 +241,17 @@
             <div class="ticks"><span>0%</span><span>10</span><span>20</span><span>30</span><span>40</span><span>50%</span></div>
           </div>
           <p id="headSummary">The most recent 2 tokens capture at least half of head 0&rsquo;s attention. Head 15 needs 1,872 tokens to reach the same threshold. Uniform attention needs 2,048.</p>
-          <button id="sweep" type="button" aria-pressed="false">Play heads 0–15</button>
+          <button id="sweep" type="button" aria-pressed="false">Play heads 0&ndash;15</button>
         </figcaption>
       </figure>
 
       <p>
-        <strong>Why rescale the output?</strong> Averaging over fewer tokens increases the variance of the signal entering the residual stream. Halfway through a 4,096-token sequence, our narrowest head effectively pools about four tokens. Its estimated output variance is 116 times the uniform reference. We rescale each head&rsquo;s output weights once before training to keep that variance in check.
+        However, because averaging across fewer tokens cancels less random variation, narrowing initial attention windows causes <strong>sharp local heads to exhibit a large spike in initial output variance</strong>. Halfway through a 4,096-token sequence, for example, our narrowest head (head 0) effectively pools about 4 tokens, raising its initial output variance to <strong>116&times;</strong> that of uniform attention. Simply zeroing the output projection \(W_o\) would suppress this spike, but would also mute step-0 context delivery. Instead, we rescale each head&rsquo;s weight slice in \(W_o\) once at initialization according to its effective pooling count, matching initial output variance to uniform attention while preserving step-0 context.
       </p>
+
       <details class="explain">
-        <summary>Deriving the Poisson window and output scale</summary>
-        <p>For each rotary plane \(f \in \{0, \dots, P-1\}\), write \(\theta_f = \rho^{-f}\) with \(\rho = \theta_{\mathrm{base}}^{1/P}\). We set the biases before applying the rotation \(R(t\theta_f)\).</p>
+        <summary>Deriving the Poisson window and output rescaling</summary>
+        <p>Consider \(H\) attention heads (\(h \in \{0, \dots, H-1\}\)) with dot-product scaling dimension \(d_{\mathrm{qk}}\) and RoPE base \(\theta_{\mathrm{base}}\). Across \(P\) rotary planes indexed by \(f \in \{0, \dots, P-1\}\), the frequencies are \(\theta_f = \rho^{-f}\) with \(\rho = \theta_{\mathrm{base}}^{1/P}\). On each plane \(f\), we initialize position-independent Key and Query biases before applying the rotation \(R(t\theta_f)\) at position \(t\):</p>
         <div class="eq-block">
           \[
             \begin{gathered} b^{\mathrm{k}}_f = (a, 0)^\top,\quad
@@ -266,18 +262,15 @@
         </div>
 
         <p>
-          When a query at position \(t\) attends to a key at \(t - \Delta\), their rotations cancel to the relative angle \(-\theta_f\Delta\), producing the positional logit \(s_h(\Delta) = 2\ln\rho \sum_{f=0}^{P-1} e^{-\tau_h\theta_f}\cos(\theta_f\Delta)\). Because the log-frequencies \(\ln\theta_f = -f\ln\rho\) are evenly spaced, the softmax logit difference \(s_h(\Delta) - s_h(0)\) approximates Frullani&rsquo;s integral, \(2\int_0^\infty e^{-\tau_h\theta}\frac{\cos(\theta\Delta)-1}{\theta}\,\mathrm{d}\theta = -\ln(1 + \Delta^2/\tau_h^2)\). Exponentiating inside softmax approximates a causal half-plane Poisson window \(\kappa_h(\Delta) \propto \tau_h / (\tau_h^2 + \Delta^2)\), with scales \(\tau_h\) spanning sharp local focus to broad global context.
+          When a Query at position \(t\) attends to a Key at \(t - \Delta\), the rotations in their bias inner product leave only the relative angle \(-\theta_f\Delta\). Summing across planes and dividing by \(\sqrt{d_{\mathrm{qk}}}\) gives the positional score \(s_h(\Delta) = 2\ln\rho \sum_{f=0}^{P-1} e^{-\tau_h\theta_f}\cos(\theta_f\Delta)\). Because the log-frequencies \(\ln\theta_f = -f\ln\rho\) are evenly spaced with step \(\ln\rho\), the score difference \(s_h(\Delta) - s_h(0)\) approximates Frullani&rsquo;s integral \(2\int_0^\infty e^{-\tau_h\theta}\frac{\cos(\theta\Delta)-1}{\theta}\,\mathrm{d}\theta = -\ln(1 + \Delta^2/\tau_h^2)\). Dropping the \(\Delta\)-independent offset \(s_h(0)\) inside causal softmax (\(\Delta \ge 0\)) yields the causal half-plane Poisson window \(\kappa_h(\Delta) \propto \tau_h / (\tau_h^2 + \Delta^2)\), whose lookback scale \(\tau_h\) grows with head index \(h\) from local to global context.
         </p>
 
         <p>
-          Why choose \(\alpha = 2\) in \(a^2 = \alpha\sqrt{d_{\mathrm{qk}}}\ln\rho\)? In the continuous limit, the kernel is proportional to \((\tau_h^2 + \Delta^2)^{-\alpha/2}\). On \([0,\infty)\), it is normalizable only for \(\alpha &gt; 1\). When \(1 &lt; \alpha &lt; 2\), more than half the mass falls beyond \(\tau_h\). When \(\alpha &gt; 2\), more than half falls inside it.
-        </p>
-        <p>
-          Only \(\alpha = 2\) makes \(\tau_h\) the median lookback distance of the continuous, untruncated kernel. Finite context and discrete RoPE frequencies can shift the actual median. For example, head 15 has \(\tau_{15} \approx 5{,}623\), but over 4,096 tokens its median distance is 1,871 tokens back. Including the current token gives the 1,872-token window shown above.
+          Generalizing the bias amplitude to \(a^2 = \alpha\sqrt{d_{\mathrm{qk}}}\ln\rho\) explains the choice of prefactor: in the continuous limit, the kernel scales as \((\tau_h^2 + \Delta^2)^{-\alpha/2}\), which is normalizable on \([0,\infty)\) only for \(\alpha &gt; 1\). Within that regime, \(1 &lt; \alpha &lt; 2\) places more than half the weight beyond \(\tau_h\), whereas \(\alpha &gt; 2\) concentrates more than half inside \(\tau_h\). Only \(\alpha = 2\) makes \(\tau_h\) the exact median lookback distance of the untruncated continuous kernel.
         </p>
 
         <p>
-          At \(T=4096\), the uniform reference is \(N_{\mathrm{u}}\approx460.5\) effective tokens. We multiply each head&rsquo;s output slice by \(\gamma_h = \min\{1, \sqrt{N_h/N_{\mathrm{u}}}\}\). Zeroing the output instead suppresses context at the first step. In that ablation, 26 of 31 attention layers met the contribution threshold, compared with 31 for rescaling.
+          For output projection rescaling, let \(N_h\) denote the effective pooling count of head \(h\) at sequence length \(T = 4096\), for which uniform causal attention has reference pooling count \(N_{\mathrm{u}} \approx 460.5\). Because initial output variance is inversely proportional to \(N_h\), we multiply each head&rsquo;s weight slice in \(W_o\) at initialization by \(\gamma_h = \min\{1, \sqrt{N_h/N_{\mathrm{u}}}\}\), aligning narrow heads to the reference variance without amplifying broad heads. Crucially, rescaling by \(\gamma_h\) preserves step-0 context: in ablations, replacing it with \(W_o = 0\) reduces active attention layers from 31 / 31 to 26 / 31.
         </p>
       </details>
 
@@ -295,7 +288,7 @@
           <canvas id="varianceCanvas" class="viz-canvas" role="img" aria-label="Per-head unscaled residual variance spike versus gamma_h rescaled variance across 16 heads"></canvas>
         </div>
         <p class="viz-caption" id="kernelCaption">
-          For head 0, the total variation distance to the sampled target is 0.10. Scaling \(W_o\) by 0.093 brings the estimated variance from 116.4&times; to 1.00&times; the uniform reference.
+          For head 0, total variation distance to the sampled target is 0.10. Scaling its slice of <em>W</em><sub><em>o</em></sub> by 0.093 brings estimated variance from 116.4&times; to 1.00&times; the uniform reference.
         </p>
         <div class="viz-controls viz-controls-primary">
           <div class="slider-inline slider-head-primary">
@@ -322,7 +315,16 @@
         </details>
       </figure>
 
-      <figure class="viz" id="sec-results">
+      <!-- ==================================================================
+           4. EXPERIMENTAL RESULTS
+           ================================================================== -->
+      <h2 id="sec-results">4. Experimental results</h2>
+
+      <p>
+        In 20,000-step pretraining of our 5B sparse MoE (5.2B FineWeb-Edu tokens), <strong>Poisson Init</strong> lowers final validation loss from 2.7804 under standard initialization to <strong>2.6953</strong>, matching the baseline&rsquo;s final loss in just 12,300 steps (<strong>saving 39% of training tokens</strong>). At the same time, it cuts stalled routed-expert parameters from 45.6% to <strong>1.1%</strong>, with step time differing by less than 1%.
+      </p>
+
+      <figure class="viz">
         <div class="viz-question"><span class="fig-num">Figure 3.</span> Active attention layers and validation loss</div>
         <div class="viz-sub">Each square is a block at step 20,000. Blue means masking attention raises validation loss by at least 0.005 nats. Dark blue marks increases of 0.05 nats or more. Select a row to compare loss curves.</div>
 
@@ -344,13 +346,15 @@
         </div>
         <canvas id="lossCanvas" class="viz-canvas" role="img" aria-label="Validation loss curves from 4k to 20k steps and token savings intercept"></canvas>
         <p class="viz-caption" id="lossCaption">
-          <strong>Poisson Init</strong> is the only method we tested that keeps both attention and routed experts active in all 31 MoE blocks.
+          <strong>Poisson Init</strong> is the only tested method that keeps both attention and routed experts active across all 31 MoE blocks.
         </p>
       </figure>
 
-      <h3>Results at 20,000 steps</h3>
-      <p class="viz-sub">Loss is in nats. Token savings compare runs at the baseline&rsquo;s final loss.</p>
-      <div class="glance-wrap" tabindex="0" role="region" aria-label="Final loss, token savings and active layers">
+      <p>
+        Whereas <strong>Poisson Init</strong> keeps both attention and experts active across all 31 MoE layers, three targeted workarounds each trade one bottleneck for another. Prepending local causal convolutions before MoE blocks (<strong>ShortConv</strong>) revives experts, but leaves only 15 / 31 attention layers active and adds +4% step time. Attaching an auxiliary prediction loss after layer 1 (<strong>LLAL</strong>) cuts expert stalling to 0.1%, yet overburdens layer 1 and sidelines subsequent shallow layers, dropping active expert layers to 22 / 31. Adding a learnable positional vector only in the first 20 layers (<strong>PosChannel</strong>) leaves the uncovered deeper layers inactive, resulting in just 18 / 31 active attention layers. Moreover, over a full 90,000-step cosine schedule (23.6B tokens), <strong>Poisson Init</strong> maintains its gains, keeping all <strong>31 / 31</strong> MoE layers active throughout and surpassing the baseline&rsquo;s 90,000-step final loss (2.4879) by step 60,000 (2.4809).
+      </p>
+
+      <div class="glance-wrap" tabindex="0" role="region" aria-label="Step-20,000 validation loss, token savings, and active layers">
         <table class="glance">
           <thead>
             <tr>
@@ -365,7 +369,7 @@
             <tr>
               <td>Base</td>
               <td>2.7804</td>
-              <td>&mdash;</td>
+              <td>-</td>
               <td>14 / 31</td>
               <td>28 / 31</td>
             </tr>
@@ -402,122 +406,155 @@
       </div>
 
       <details class="explain">
-        <summary>Training setup and baseline methods</summary>
-        <p>We trained for 20,000 steps on 5.2B FineWeb-Edu tokens with sequence length 4,096 and AdamW (\(\epsilon=10^{-8}\)). The DeepSeek-V3-style model has 4.89B parameters, 0.24B active per token, 16 MLA heads and 16 rotary planes per block. Block 0 is dense. Blocks 1&ndash;31 each use one shared expert and select 8 of 512 routed experts with auxiliary-loss-free sigmoid routing.</p>
-        <p>Poisson Init and the baseline processed the same number of tokens per step. Their step times differed by at most 1%.</p>
-        <p>Alongside standard pretraining (<strong>Base</strong>), we compare against three representative interventions: causal 3-gram convolutions before the MoE router in Blocks 1&ndash;19 (<strong>ShortConv</strong>), a linearly annealed auxiliary language-modeling loss after Block 1 (<strong>LLAL</strong>), and a learnable token-shared positional vector in Blocks 0&ndash;19 (<strong>PosChannel</strong>).
-        </p>
+        <summary>Training setup, comparison baselines, and 90,000-step full-schedule results</summary>
+        <p>Main runs train for 20,000 steps on 5.2B FineWeb-Edu tokens at sequence length 4,096 using AdamW (\(\epsilon=10^{-8}\)). Our DeepSeek-V3-style backbone has 4.89B total parameters (0.24B active per token), with 16 MLA heads and 16 rotary planes per layer. Layer 0 uses a dense FFN, whereas MoE layers 1&ndash;31 each pair 1 shared expert with 8 of 512 routed experts selected via auxiliary-loss-free routing. Against this backbone, we compare three targeted alternatives: <strong>ShortConv</strong> adds 3-gram causal convolutions before MoE blocks in layers 1&ndash;19, <strong>LLAL</strong> attaches a linearly annealed auxiliary language-modeling loss after layer 1, and <strong>PosChannel</strong> adds a token-shared learnable positional vector in layers 0&ndash;19.</p>
+        <p class="viz-sub">Full 90,000-step cosine schedule results (23.6B tokens):</p>
+        <div class="glance-wrap" tabindex="0" role="region" aria-label="90,000-step full schedule results">
+          <table class="glance">
+            <thead>
+              <tr>
+                <th scope="col">Method</th>
+                <th scope="col">60k loss</th>
+                <th scope="col">90k loss</th>
+                <th scope="col">Block-1 stalled</th>
+                <th scope="col">Mean stalled</th>
+                <th scope="col">Active expert layers</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Base</td>
+                <td>2.5805</td>
+                <td>2.4879</td>
+                <td>88.9%</td>
+                <td>35.3%</td>
+                <td>26 / 31</td>
+              </tr>
+              <tr>
+                <td>LLAL</td>
+                <td>2.5108</td>
+                <td>2.4093</td>
+                <td class="best">0.05%</td>
+                <td class="best">&lt;0.01%</td>
+                <td>23 / 31</td>
+              </tr>
+              <tr class="ours">
+                <td>Poisson Init</td>
+                <td class="best">2.4809</td>
+                <td class="best">2.3796</td>
+                <td>23.2%</td>
+                <td>0.86%</td>
+                <td class="best">31 / 31</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </details>
 
       <details class="explain">
         <summary>Earlier checkpoints, head focus, and stalled parameters</summary>
-        <p>At step 20,000, 375 of 512 heads were focused (normalized attention entropy below 0.6) with Poisson Init, compared with 220 in the baseline.</p>
-        <p class="viz-sub">Validation loss at four earlier checkpoints, in nats.</p>
-      <div class="glance-wrap" tabindex="0" role="region" aria-label="Validation loss at intermediate steps">
-        <table class="glance">
-          <thead>
-            <tr>
-              <th scope="col">Method</th>
-              <th scope="col">1k</th>
-              <th scope="col">6k</th>
-              <th scope="col">12k</th>
-              <th scope="col">16k</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Base</td>
-              <td>4.0916</td>
-              <td>3.0179</td>
-              <td>2.8636</td>
-              <td>2.8155</td>
-            </tr>
-            <tr>
-              <td>ShortConv</td>
-              <td>4.1177</td>
-              <td>2.9994</td>
-              <td>2.8363</td>
-              <td>2.7846</td>
-            </tr>
-            <tr>
-              <td>LLAL</td>
-              <td>4.0760</td>
-              <td>2.9800</td>
-              <td>2.8193</td>
-              <td>2.7674</td>
-            </tr>
-            <tr>
-              <td>PosChannel</td>
-              <td>3.9383</td>
-              <td>2.9669</td>
-              <td>2.8088</td>
-              <td>2.7574</td>
-            </tr>
-            <tr class="ours">
-              <td>Poisson Init</td>
-              <td class="best">3.8712</td>
-              <td class="best">2.9394</td>
-              <td class="best">2.7842</td>
-              <td class="best">2.7328</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <p>At step 20,000, <strong>Poisson Init</strong> develops 375 focused heads (normalized attention entropy below 0.6) out of 512 across the network, compared with 220 in the standard baseline.</p>
+        <p class="viz-sub">Validation loss at four earlier checkpoints, in nats:</p>
+        <div class="glance-wrap" tabindex="0" role="region" aria-label="Validation loss at intermediate steps">
+          <table class="glance">
+            <thead>
+              <tr>
+                <th scope="col">Method</th>
+                <th scope="col">1k</th>
+                <th scope="col">6k</th>
+                <th scope="col">12k</th>
+                <th scope="col">16k</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Base</td>
+                <td>4.0916</td>
+                <td>3.0179</td>
+                <td>2.8636</td>
+                <td>2.8155</td>
+              </tr>
+              <tr>
+                <td>ShortConv</td>
+                <td>4.1177</td>
+                <td>2.9994</td>
+                <td>2.8363</td>
+                <td>2.7846</td>
+              </tr>
+              <tr>
+                <td>LLAL</td>
+                <td>4.0760</td>
+                <td>2.9800</td>
+                <td>2.8193</td>
+                <td>2.7674</td>
+              </tr>
+              <tr>
+                <td>PosChannel</td>
+                <td>3.9383</td>
+                <td>2.9669</td>
+                <td>2.8088</td>
+                <td>2.7574</td>
+              </tr>
+              <tr class="ours">
+                <td>Poisson Init</td>
+                <td class="best">3.8712</td>
+                <td class="best">2.9394</td>
+                <td class="best">2.7842</td>
+                <td class="best">2.7328</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-        <p class="viz-sub">Share of parameters stalled at 20,000 steps.</p>
-      <div class="glance-wrap" tabindex="0" role="region" aria-label="Parameter stalling at 20,000 steps">
-        <table class="glance">
-          <thead>
-            <tr>
-              <th scope="col">Method</th>
-              <th scope="col">Attention</th>
-              <th scope="col">Routed experts</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Base</td>
-              <td>25.0%</td>
-              <td>45.6%</td>
-            </tr>
-            <tr>
-              <td>ShortConv</td>
-              <td>18.7%</td>
-              <td>3.2%</td>
-            </tr>
-            <tr>
-              <td>LLAL</td>
-              <td>10.4%</td>
-              <td class="best">0.1%</td>
-            </tr>
-            <tr>
-              <td>PosChannel</td>
-              <td>5.2%</td>
-              <td>4.3%</td>
-            </tr>
-            <tr class="ours">
-              <td>Poisson Init</td>
-              <td class="best">0.3%</td>
-              <td>1.1%</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <p class="viz-sub">Share of parameters stalled at 20,000 steps:</p>
+        <div class="glance-wrap" tabindex="0" role="region" aria-label="Parameter stalling at 20,000 steps">
+          <table class="glance">
+            <thead>
+              <tr>
+                <th scope="col">Method</th>
+                <th scope="col">Attention</th>
+                <th scope="col">Routed experts</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Base</td>
+                <td>25.0%</td>
+                <td>45.6%</td>
+              </tr>
+              <tr>
+                <td>ShortConv</td>
+                <td>18.7%</td>
+                <td>3.2%</td>
+              </tr>
+              <tr>
+                <td>LLAL</td>
+                <td>10.4%</td>
+                <td class="best">0.1%</td>
+              </tr>
+              <tr>
+                <td>PosChannel</td>
+                <td>5.2%</td>
+                <td>4.3%</td>
+              </tr>
+              <tr class="ours">
+                <td>Poisson Init</td>
+                <td class="best">0.3%</td>
+                <td>1.1%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </details>
 
-      <p>
-        <strong>What remains open?</strong> We tested pretraining with MLA and AdamW. The implementation also supports GQA and MHA, but we have yet to measure training gains on those backbones or with optimizers such as Muon and Hyperball.
-        <span class="sn">In Marin-Snowball-67B-A2B checkpoints trained with Hyperball updates, routed-expert weight norms stay uniform across depth, while shallow router weights exhibit \(4\text{--}24\times\) norm inflation.</span>
-      </p>
-
       <!-- ==================================================================
-           4. PYTORCH INTEGRATION
+           5. PYTORCH INTEGRATION
            ================================================================== -->
-      <h2 id="sec-code">4. PyTorch integration</h2>
+      <h2 id="sec-code">5. PyTorch integration</h2>
 
       <p>
-        The <a href="https://github.com/jiangLLM/Poisson-Init/blob/main/docs/quickstart.md">PyTorch quickstart</a> covers MHA, GQA and decoupled MLA. Apply the initialization once per attention block. In the forward pass, add the biases immediately before RoPE. Your existing attention kernel stays the same.
-        <span class="sn">We rescale \(W_o\) once at initialization. The KV cache stays the same size. <code>max_seq_len</code> sets the reference for rescaling and does not limit context length.</span>
+        Integrating <strong>Poisson Init</strong> takes only two steps and leaves your attention kernel untouched: call <code>apply_poisson_init</code> once per attention block during model initialization, and add the resulting biases right before RoPE in the forward pass. The <a href="https://github.com/jiangLLM/Poisson-Init/blob/main/docs/quickstart.md">PyTorch quickstart guide</a> provides examples for MHA, GQA, and decoupled MLA.
+        <span class="sn"><code>apply_poisson_init</code> also rescales the output projection \(W_o\) once at initialization; its <code>max_seq_len</code> argument only sets the rescaling reference and does not cap context length. Inference KV cache size likewise remains unchanged.</span>
       </p>
 
       <div class="code-window">
@@ -581,10 +618,20 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
     </main>
   </div>
 
-  <!-- ======================================================================
-       DISTILL-STYLE ACADEMIC FOOTER (Citation & Acknowledgements)
-       ====================================================================== -->
   <footer class="article-footer" id="sec-citation">
+    <div class="credits footer-credits">
+      <div class="author-group">
+        <h3>Authors</h3>
+        <div class="byline">
+          <span>Jiang Wu<sup>*</sup></span>, <span>Yutong Song<sup>*</sup></span>, <span>Hongbo Wang</span>, <span>Guanghe Cao</span>, <span>Jeff Lei Liang</span>
+          <small><sup>*</sup>Equal contribution</small>
+        </div>
+      </div>
+      <div><h3>Preprint</h3><a href="https://arxiv.org/abs/2612.12933">arXiv:2612.12933</a><small>December 2026</small></div>
+      <nav class="resources" aria-label="Paper resources">
+        <h3>Resources</h3><a href="https://arxiv.org/pdf/2612.12933">Paper</a><a href="https://github.com/jiangLLM/Poisson-Init">GitHub</a><a href="#bibBox">BibTeX</a>
+      </nav>
+    </div>
     <div class="footer-grid">
       <div class="footer-label">Citation</div>
       <div class="footer-body">
@@ -613,8 +660,7 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
     </div>
   </footer>
 
-  <!-- First-party interactive script loads first -->
-  <script defer src="app.js?v=14"></script>
+  <script defer src="app.js?v=26"></script>
   <script defer src="/analytics.js?v=20261213"></script>
   <script defer src="https://cloud.umami.is/script.js" data-website-id="6f28a3b5-c6e0-413b-9504-a6d3bce6584e" data-domains="jiangwu.io,www.jiangwu.io"></script>
   <script>

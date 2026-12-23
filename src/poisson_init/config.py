@@ -253,6 +253,7 @@ class TrainConfig:
     moe_impl: str = "auto"
     param_dtype: str = "auto"
     activation_checkpointing: bool = True
+    activation_checkpoint_stride: int = 1
     log_every: int = 10
     stats_every: int = 250
     eval_every: int = 1_000
@@ -358,6 +359,7 @@ class TrainConfig:
         if self.eval_tokens < 1 or self.mask_tokens < 1:
             raise ValueError(f"eval_tokens ({self.eval_tokens}) and mask_tokens ({self.mask_tokens}) must be >= 1")
         for interval_name in (
+            "activation_checkpoint_stride",
             "log_every",
             "stats_every",
             "eval_every",
@@ -468,6 +470,7 @@ _FIELD_HELP: dict[str, str] = {
     "scale_expert_eps": "Scale routed-expert AdamW eps by route_scale / sqrt(top_k * n_experts)",
     "moe_impl": "Routed-expert kernel: auto | grouped | loop (default: auto)",
     "param_dtype": "Compute parameter dtype: auto | bf16 | fp32 (default: auto)",
+    "activation_checkpoint_stride": "Checkpoint every N-th block when activation_checkpointing=True (1=all, 3=11/32 lossless speedup)",
     "pos_bias_init": "Pre-rotation RoPE bias initializer: poisson | cauchy | offsets | ladder | random",
     "wo_isometric": "Apply variance-preserving per-head W_o rescaling gamma_h (Algorithm 1)",
     "local_zero_out": "Zero initialized heads' W_o slices at step 0 (ablation control)",
