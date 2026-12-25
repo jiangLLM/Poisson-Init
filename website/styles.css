@@ -1369,6 +1369,36 @@ table.glance tr.ours td:first-child { background: var(--surface-bg); color: var(
    ========================================================================== */
 .paper { width: 100%; max-width: none; margin: 0; padding-top: 48px; }
 .paper-inner { margin: 0 auto; position: relative; width: min(1120px, calc(100% - 56px)); }
+.paper h1 { margin-bottom: 0; }
+.title-arxiv {
+  margin: 6px auto 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font: 400 14px/1.4 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.title-sep {
+  color: var(--control-border);
+  user-select: none;
+}
+.title-arxiv a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted-color);
+  text-decoration: underline;
+  text-decoration-color: var(--control-border);
+  text-underline-offset: .22em;
+  transition: color .15s ease, text-decoration-color .15s ease;
+}
+.title-arxiv a:hover {
+  color: var(--primary-color);
+  text-decoration-color: currentColor;
+}
+.title-arxiv svg { opacity: .8; flex-shrink: 0; }
+.opening { margin-top: 18px; }
 
 .page-tools {
   position: absolute;
