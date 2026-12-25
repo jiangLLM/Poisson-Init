@@ -34,12 +34,13 @@ DATA_DIR="${DATA_DIR:-${WORK_DIR}/data/fineweb_edu}"
 OUT_DIR="${OUT_DIR:-${WORK_DIR}/runs}"
 VENV_DIR="${VENV_DIR:-${WORK_DIR}/venv}"
 
-HF_SOURCE_REPO="${HF_SOURCE_REPO:-${HF_REPO:-}}"
+HF_SOURCE_REPO="${HF_SOURCE_REPO:-${HF_REPO:-hulehule/starve-ckpt}}"
 HF_SYNC_REPO="${HF_SYNC_REPO:-${HF_REPO:+${HF_REPO}-90k}}"
+HF_SYNC_REPO="${HF_SYNC_REPO:-hulehule/starve-ckpt-90k}"
 HF_SYNC_PREFIX="${HF_SYNC_PREFIX:-resume90k}"
 HF_SYNC_BRANCH="${HF_SYNC_BRANCH:-auto}"
 HF_REPO_TYPE="${HF_REPO_TYPE:-dataset}"
-HF_DATA_REPO="${HF_DATA_REPO:-${HF_SYNC_REPO}}"
+HF_DATA_REPO="${HF_DATA_REPO:-hulehule/starve-data}"
 if [[ -z "${HF_DATA_PREFIX+x}" ]]; then
   if [[ -n "${HF_DATA_REPO}" ]] && [[ "${HF_DATA_REPO}" != "${HF_SYNC_REPO}" ]]; then
     HF_DATA_PREFIX=""
@@ -50,6 +51,7 @@ fi
 
 STOP_STEP="${STOP_STEP:-90000}"
 SEED="${SEED:-0}"
+CKPT_STRIDE="${CKPT_STRIDE:-3}"
 RUN_DOWNSTREAM="${RUN_DOWNSTREAM:-1}"
 RUN_PROBE="${RUN_PROBE:-1}"
 CLEAN_CKPT_AFTER="${CLEAN_CKPT_AFTER:-1}"
@@ -132,8 +134,18 @@ trap cleanup_on_exit EXIT
 
 forward_preempt() {
   PREEMPT_TRAPPED=1
-  echo "[Together-Slurm] Caught preemption/drain signal on $(hostname); signalling workers with SIGUSR2..." >&2
-  if [[ -n "${CHILD_PID}" ]] && kill -0 "${CHILD_PID}" 2>/dev/null; then
+  echo "[Together-Slurm] Caught preemption/drain signal on $(hostname); signalling rank workers with SIGUSR2..." >&2
+  local signalled=0
+  if [[ -d "${RUN_DIR}/workers" ]]; then
+    for wf in "${RUN_DIR}"/workers/rank*.json; do
+      [[ -f "${wf}" ]] || continue
+      wpid="$("${PYTHON}" -c 'import json, sys; print(json.load(open(sys.argv[1]))["pid"])' "${wf}" 2>/dev/null || true)"
+      if [[ -n "${wpid}" ]] && kill -0 "${wpid}" 2>/dev/null; then
+        kill -USR2 "${wpid}" 2>/dev/null && signalled=1 || true
+      fi
+    done
+  fi
+  if [[ "${signalled}" -eq 0 ]] && [[ -n "${CHILD_PID}" ]] && kill -0 "${CHILD_PID}" 2>/dev/null; then
     pkill -USR2 -P "${CHILD_PID}" 2>/dev/null || pkill -USR2 -f "poisson_init.train" 2>/dev/null || kill -TERM "${CHILD_PID}" 2>/dev/null || true
   fi
 }
@@ -204,45 +216,58 @@ echo "[Together-Slurm] Data & checkpoint ready for ${RUN_ID}: $(cat "${BOOT_FILE
 GPU_COUNT="$("${PYTHON}" -c 'import torch; print(torch.cuda.device_count() if torch.cuda.is_available() else 1)')"
 NPROC="${NPROC:-${GPU_COUNT}}"
 
-# 5. Launch 8-GPU FSDP2 continuation straight from step 20,001 -> 90,000 (skip_resume_checks=true).
+# 5. Launch 8-GPU FSDP2 continuation straight from latest checkpoint -> 90,000 (lossless stride=3 + OOM fallback).
 if [[ "${BOOT_STATUS}" != "completed" ]]; then
-  TRAIN_CMD=(
-    "${TORCHRUN}" --standalone --nproc_per_node "${NPROC}"
-    -m poisson_init.train
-    --config "${CONFIG_PATH}"
-    --seed "${SEED}"
-    --run-id "${RUN_ID}"
-    --stop-step "${STOP_STEP}"
-    --data-dir "${DATA_DIR}"
-    --out-dir "${OUT_DIR}"
-    --checkpoint-on-signal
-    --skip-resume-checks
-  )
-  if [[ -n "${HF_SYNC_REPO}" ]]; then
-    TRAIN_CMD+=(
-      --hf-sync-repo "${HF_SYNC_REPO}"
-      --hf-sync-prefix "${HF_SYNC_PREFIX}"
-      --hf-sync-branch "${HF_SYNC_BRANCH}"
-      --hf-repo-type "${HF_REPO_TYPE}"
+  RC=0
+  for STRIDE_TRY in "${CKPT_STRIDE}" 2 1; do
+    TRAIN_CMD=(
+      "${TORCHRUN}" --standalone --nproc_per_node "${NPROC}"
+      -m poisson_init.train
+      --config "${CONFIG_PATH}"
+      --seed "${SEED}"
+      --run-id "${RUN_ID}"
+      --stop-step "${STOP_STEP}"
+      --data-dir "${DATA_DIR}"
+      --out-dir "${OUT_DIR}"
+      --activation-checkpoint-stride "${STRIDE_TRY}"
+      --checkpoint-on-signal
+      --skip-resume-checks
     )
-  fi
-  if [[ -n "${HF_SOURCE_REPO}" ]]; then
-    TRAIN_CMD+=(--hf-source-repo "${HF_SOURCE_REPO}")
-  fi
+    if [[ -n "${HF_SYNC_REPO}" ]]; then
+      TRAIN_CMD+=(
+        --hf-sync-repo "${HF_SYNC_REPO}"
+        --hf-sync-prefix "${HF_SYNC_PREFIX}"
+        --hf-sync-branch "${HF_SYNC_BRANCH}"
+        --hf-repo-type "${HF_REPO_TYPE}"
+      )
+    fi
+    if [[ -n "${HF_SOURCE_REPO}" ]]; then
+      TRAIN_CMD+=(--hf-source-repo "${HF_SOURCE_REPO}")
+    fi
 
-  echo "[Together-Slurm] Launching on ${NPROC} GPUs: ${TRAIN_CMD[*]}" >&2
-  set +e
-  "${TRAIN_CMD[@]}" > >(tee -a "${RUN_DIR}/train.log") 2>&1 &
-  CHILD_PID=$!
-  wait "${CHILD_PID}"
-  RC=$?
-  # If a signal interrupted `wait` before torchrun finished saving, keep waiting for torchrun!
-  while [[ -n "${CHILD_PID}" ]] && kill -0 "${CHILD_PID}" 2>/dev/null; do
+    echo "[Together-Slurm] Launching on ${NPROC} GPUs (stride=${STRIDE_TRY}): ${TRAIN_CMD[*]}" >&2
+    set +e
+    "${TRAIN_CMD[@]}" > >(tee -a "${RUN_DIR}/train.log") 2>&1 &
+    CHILD_PID=$!
     wait "${CHILD_PID}"
     RC=$?
+    # If a signal interrupted `wait` before torchrun finished saving, keep waiting for torchrun!
+    while [[ -n "${CHILD_PID}" ]] && kill -0 "${CHILD_PID}" 2>/dev/null; do
+      wait "${CHILD_PID}"
+      RC=$?
+    done
+    CHILD_PID=""
+    set -e
+
+    if [[ "${RC}" -eq 0 ]] || [[ "${RC}" -eq 75 ]] || [[ "${PREEMPT_TRAPPED}" -eq 1 ]]; then
+      break
+    fi
+    if tail -n 60 "${RUN_DIR}/train.log" | grep -qi "out of memory" && [[ "${STRIDE_TRY}" -gt 1 ]]; then
+      echo "[Together-Slurm] Caught CUDA OOM at stride=${STRIDE_TRY}; falling back cleanly..." >&2
+      continue
+    fi
+    break
   done
-  CHILD_PID=""
-  set -e
 
   if [[ "${RC}" -eq 75 ]] || [[ "${PREEMPT_TRAPPED}" -eq 1 ]]; then
     echo "[Together-Slurm] Preemption checkpoint saved cleanly (rc=${RC}); releasing HF lock & requesting Slurm requeue..." >&2

@@ -39,10 +39,8 @@ if [[ -z "${HF_TOKEN:-}" ]] && [[ -z "${HUGGING_FACE_HUB_TOKEN:-}" ]]; then
   echo "Error: HF_TOKEN must be set." >&2
   exit 1
 fi
-if [[ -z "${HF_REPO:-}" ]] && [[ -z "${HF_SOURCE_REPO:-}" ]]; then
-  echo "Error: HF_REPO (or HF_SOURCE_REPO) must be set." >&2
-  exit 1
-fi
+HF_REPO="${HF_REPO:-hulehule/starve-ckpt}"
+HF_DATA_REPO="${HF_DATA_REPO:-hulehule/starve-data}"
 
 # Resolve persistent shared directory visible to both Login node and all Slurm compute nodes.
 if [[ -z "${WORK_DIR:-}" ]]; then
@@ -109,6 +107,7 @@ export OUT_DIR=$(printf '%q' "${OUT_DIR:-${WORK_DIR}/runs}")
 export VENV_DIR=$(printf '%q' "${VENV_DIR:-${WORK_DIR}/venv}")
 export STOP_STEP=$(printf '%q' "${STOP_STEP:-90000}")
 export SEED=$(printf '%q' "${SEED:-0}")
+export CKPT_STRIDE=$(printf '%q' "${CKPT_STRIDE:-3}")
 export RUN_DOWNSTREAM=$(printf '%q' "${RUN_DOWNSTREAM:-1}")
 export RUN_PROBE=$(printf '%q' "${RUN_PROBE:-1}")
 export CLEAN_CKPT_AFTER=$(printf '%q' "${CLEAN_CKPT_AFTER:-1}")
