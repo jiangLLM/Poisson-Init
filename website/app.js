@@ -1097,13 +1097,15 @@
   function boot() {
     const syncThemeUI = () => {
       const dark = isDark();
+      document.querySelector('meta[name="color-scheme"]').content = dark ? "dark" : "only light";
+      document.querySelector('meta[name="theme-color"]').content = dark ? "#121925" : "#ffffff";
       document.getElementById("themeToggle").setAttribute("aria-pressed", dark ? "true" : "false");
     };
     syncThemeUI();
     document.getElementById("themeToggle").addEventListener("click", () => {
       const next = isDark() ? "light" : "dark";
       document.documentElement.setAttribute("data-theme", next);
-      try { localStorage.setItem("poisson-init-theme", next); } catch (e) {}
+      try { sessionStorage.setItem("poisson-init-theme", next); } catch (e) {}
       syncThemeUI();
       renderAll();
     });

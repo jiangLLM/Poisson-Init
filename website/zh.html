@@ -7,8 +7,8 @@
   <meta name="description" content="Poisson Init 为每层不同注意力头分配由近及远的初始视野，消除稀疏 MoE 的浅层专家早死，在 5B 预训练中节省 39% 的训练 token。">
 
   <meta name="robots" content="index, follow">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121925" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="only light">
+  <meta name="theme-color" content="#ffffff">
   <link rel="canonical" href="https://jiangwu.io/Poisson-Init/zh.html">
   <link rel="alternate" hreflang="en" href="https://jiangwu.io/Poisson-Init/">
   <link rel="alternate" hreflang="zh-Hans" href="https://jiangwu.io/Poisson-Init/zh.html">
@@ -69,9 +69,10 @@
   <script>
     (function () {
       try {
-        var saved = localStorage.getItem("poisson-init-theme");
-        if (saved === "dark" || saved === "light") {
-          document.documentElement.setAttribute("data-theme", saved);
+        if (sessionStorage.getItem("poisson-init-theme") === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+          document.querySelector('meta[name="color-scheme"]').content = "dark";
+          document.querySelector('meta[name="theme-color"]').content = "#121925";
         }
       } catch (e) {}
     })();
@@ -659,7 +660,7 @@ def poisson_init_split_half_(wo_weight: torch.Tensor, H: int, d_rope: int, d_qk:
     </div>
   </footer>
 
-  <script defer src="app.js?v=26"></script>
+  <script defer src="app.js?v=27"></script>
   <script defer src="/analytics.js?v=20261213"></script>
   <script defer src="https://cloud.umami.is/script.js" data-website-id="6f28a3b5-c6e0-413b-9504-a6d3bce6584e" data-domains="jiangwu.io,www.jiangwu.io"></script>
   <script>
